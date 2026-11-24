@@ -128,7 +128,11 @@ data class MissedFrames(
     }
 }
 
-private val json = Json { prettyPrint = true }
+private val json = Json {
+    prettyPrint = true
+    allowSpecialFloatingPointValues = true
+    ignoreUnknownKeys = true
+}
 
 @Serializable
 data class StartupTimeInfo(
@@ -137,7 +141,8 @@ data class StartupTimeInfo(
     val timeOfFirstFrame: Duration,
     val timeToNthFrame: Duration,
     val nthFrameCount: Int,
-    val longestFrames: List<Duration>
+    val longestFrames: List<Duration>,
+    val memoryInfo: StartupMemoryInfo? = null
 )
 
 @Serializable
@@ -152,6 +157,7 @@ data class BenchmarkStats(
     val noBufferingMissedFrames: MissedFrames,
     val doubleBufferingMissedFrames: MissedFrames,
     val startupTimeInfo: StartupTimeInfo? = null,
+    val memoryStats: MemoryStats? = null,
 ) {
     fun prettyPrint() {
         println("# $name")
@@ -161,6 +167,10 @@ data class BenchmarkStats(
         }
         conditions.prettyPrint()
         println()
+        memoryStats?.let {
+            it.prettyPrint()
+            println()
+        }
         startupTimeInfo?.let {
             println("StartupTimeInfo:")
             var timeToMain: Duration = Duration.ZERO
@@ -177,6 +187,9 @@ data class BenchmarkStats(
             }
             println("    - Time from first to ${it.nthFrameCount}th frame: ${it.timeToNthFrame.inWholeMilliseconds} ms")
             println("    - ${it.longestFrames.size} longest frames during startup: ${it.longestFrames.joinToString { f -> "${f.inWholeMilliseconds} ms" }}")
+            it.memoryInfo?.let { mem ->
+                mem.prettyPrint()
+            }
             println()
         }
         if (Config.isModeEnabled(Mode.SIMPLE)) {
@@ -206,6 +219,7 @@ data class BenchmarkStats(
             map.put("Version", versionInfo)
         }
         conditions.putFormattedValuesTo(map)
+        memoryStats?.putFormattedValuesTo(map)
         startupTimeInfo?.let {
             it.timeToMain?.let { t ->
                 map.put("Startup: Time to main (ms)", t.formatAsMilliseconds())
@@ -218,6 +232,7 @@ data class BenchmarkStats(
             it.longestFrames.forEachIndexed { index, duration ->
                 map.put("Startup: Longest frame ${index + 1} (ms)", duration.formatAsMilliseconds())
             }
+            it.memoryInfo?.putFormattedValuesTo(map)
         }
         if (Config.isModeEnabled(Mode.SIMPLE)) {
             val frameInfo = requireNotNull(averageFrameInfo) { "frameInfo shouldn't be null with Mode.SIMPLE" }
@@ -259,10 +274,11 @@ class BenchmarkResult(
     private val name: String,
     private val frameBudget: Duration,
     private val conditions: BenchmarkConditions,
-    private val averageFrameInfo: FrameInfo,
+    private val averageFrameInfo: FrameInfo?,
     private val averageFPSInfo: FPSInfo,
     private val frames: List<BenchmarkFrame>,
     private val startupTimeInfo: StartupTimeInfo? = null,
+    private val memoryStats: MemoryStats? = null,
 ) {
     private fun percentileAverageFrameTime(percentile: Double, kind: BenchmarkFrameTimeKind): Duration {
         require(percentile in 0.0..1.0)
@@ -304,6 +320,7 @@ class BenchmarkResult(
             MissedFrames(noBufferingMissedFramesCount, noBufferingMissedFramesCount / frames.size.toDouble()),
             MissedFrames(doubleBufferingMissedFrames, doubleBufferingMissedFrames / frames.size.toDouble()),
             startupTimeInfo = startupTimeInfo,
+            memoryStats = memoryStats,
         )
     }
 
@@ -474,6 +491,8 @@ fun BenchmarkRunner(
             LaunchedEffect(benchmark.name, phase) {
                 when (phase) {
                     BenchmarkPhase.STARTUP -> {
+                        val preStartupMemory = MemoryProfiler.snapshot()
+                        val initialMemory = if (benchmark.name == firstBenchmarkName) mainMemorySnapshot else preStartupMemory
                         val processStart = getProcessStartTime()
 
                         // Time of the first frame
@@ -481,6 +500,9 @@ fun BenchmarkRunner(
                         withFrameNanos { }
                         val firstFrameMark = TimeSource.Monotonic.markNow()
                         val timeOfFirstFrame = firstFrameMark - firstFrameMeasureStart
+                        val firstFrameMemory = MemoryProfiler.snapshot()
+                        var startupPeakHeap = maxOf(initialMemory.heapUsedBytes, firstFrameMemory.heapUsedBytes)
+                        var startupPeakProcess = maxOf(initialMemory.totalProcessBytes, firstFrameMemory.totalProcessBytes)
 
                         // Nth frame
                         val startupFramesCount = Config.startupFrameCount
@@ -489,9 +511,21 @@ fun BenchmarkRunner(
                             val frameStart = TimeSource.Monotonic.markNow()
                             withFrameNanos { }
                             startupFrames[i] = frameStart.elapsedNow()
+                            val frameSample = MemoryProfiler.snapshot()
+                            if (frameSample.heapUsedBytes > startupPeakHeap) startupPeakHeap = frameSample.heapUsedBytes
+                            if (frameSample.totalProcessBytes > startupPeakProcess) startupPeakProcess = frameSample.totalProcessBytes
                         }
                         val nthFrameMark = TimeSource.Monotonic.markNow()
                         val timeToNthFrame = nthFrameMark - firstFrameMark
+
+                        val startupMemoryInfo = StartupMemoryInfo(
+                            initialHeapBytes = if (benchmark.name == firstBenchmarkName) initialMemory.heapUsedBytes else preStartupMemory.heapUsedBytes,
+                            firstFrameHeapBytes = firstFrameMemory.heapUsedBytes,
+                            peakHeapBytes = startupPeakHeap,
+                            initialProcessBytes = if (benchmark.name == firstBenchmarkName) initialMemory.totalProcessBytes else preStartupMemory.totalProcessBytes,
+                            firstFrameProcessBytes = firstFrameMemory.totalProcessBytes,
+                            peakProcessBytes = startupPeakProcess
+                        )
 
                         val capturedStartupTimeInfo = StartupTimeInfo(
                             timeToMain = processStart?.let { mainTime - it },
@@ -499,11 +533,21 @@ fun BenchmarkRunner(
                             timeOfFirstFrame = timeOfFirstFrame,
                             timeToNthFrame = timeToNthFrame,
                             nthFrameCount = startupFramesCount,
-                            longestFrames = startupFrames.sortedDescending().take(Config.startupLongestFramesCount)
+                            longestFrames = startupFrames.sortedDescending().take(Config.startupLongestFramesCount),
+                            memoryInfo = startupMemoryInfo
                         )
                         startupTimeInfo = capturedStartupTimeInfo
 
                         if (!Config.isModeEnabled(Mode.REAL)) {
+                            val startupMemStats = MemoryStats(
+                                baselineHeapBytes = startupMemoryInfo.initialHeapBytes ?: startupMemoryInfo.firstFrameHeapBytes,
+                                peakHeapBytes = startupMemoryInfo.peakHeapBytes,
+                                retainedHeapBytes = startupMemoryInfo.peakHeapBytes,
+                                baselineProcessBytes = startupMemoryInfo.initialProcessBytes ?: startupMemoryInfo.firstFrameProcessBytes ?: 0L,
+                                peakProcessBytes = startupMemoryInfo.peakProcessBytes ?: 0L,
+                                retainedProcessBytes = startupMemoryInfo.peakProcessBytes ?: 0L
+                            )
+
                             val stats = BenchmarkResult(
                                 name = benchmark.name,
                                 frameBudget = nanosPerFrame.nanoseconds,
@@ -511,7 +555,8 @@ fun BenchmarkRunner(
                                 averageFrameInfo = FrameInfo(timeOfFirstFrame, Duration.ZERO),
                                 averageFPSInfo = FPSInfo(0.0),
                                 frames = startupFrames.map { BenchmarkFrame(it, Duration.ZERO) },
-                                startupTimeInfo = capturedStartupTimeInfo
+                                startupTimeInfo = capturedStartupTimeInfo,
+                                memoryStats = startupMemStats
                             ).generateStats()
 
                             reportBenchmarkStats(stats, results)
@@ -552,6 +597,11 @@ fun BenchmarkRunner(
                         }
                         // skip first frame waiting
                         withFrameNanos { }
+                        MemoryProfiler.forceGC()
+                        val baselineMemory = MemoryProfiler.snapshot()
+                        var peakHeap = baselineMemory.heapUsedBytes
+                        var peakProcess = baselineMemory.totalProcessBytes
+
                         val start = TimeSource.Monotonic.markNow()
                         repeat(benchmark.frameCount) {
                             val frameStart = TimeSource.Monotonic.markNow()
@@ -564,8 +614,27 @@ fun BenchmarkRunner(
                             // Note: this is only an estimate — we can't determine here whether a frame was truly missed.
                             val normalizedFrameTime = ((rawFrameTime.inWholeNanoseconds + nanosPerFrame/2) / nanosPerFrame) * nanosPerFrame
                             frames[it] = BenchmarkFrame(normalizedFrameTime.nanoseconds, Duration.ZERO)
+
+                            if (it % 20 == 0 || it == benchmark.frameCount - 1) {
+                                val sample = MemoryProfiler.snapshot()
+                                if (sample.heapUsedBytes > peakHeap) peakHeap = sample.heapUsedBytes
+                                if (sample.totalProcessBytes > peakProcess) peakProcess = sample.totalProcessBytes
+                            }
                         }
                         val duration = start.elapsedNow()
+
+                        val postRunMemory = MemoryProfiler.snapshot()
+                        MemoryProfiler.forceGC()
+                        val postGcMemory = MemoryProfiler.snapshot()
+                        val memoryStats = MemoryStats(
+                            baselineHeapBytes = baselineMemory.heapUsedBytes,
+                            peakHeapBytes = maxOf(peakHeap, postRunMemory.heapUsedBytes),
+                            retainedHeapBytes = postGcMemory.heapUsedBytes,
+                            baselineProcessBytes = baselineMemory.totalProcessBytes,
+                            peakProcessBytes = maxOf(peakProcess, postRunMemory.totalProcessBytes),
+                            retainedProcessBytes = postGcMemory.totalProcessBytes
+                        )
+
                         val stats = BenchmarkResult(
                             name = benchmark.name,
                             frameBudget = nanosPerFrame.nanoseconds,
@@ -573,7 +642,8 @@ fun BenchmarkRunner(
                             averageFrameInfo = FrameInfo(duration / benchmark.frameCount, Duration.ZERO),
                             averageFPSInfo = FPSInfo(benchmark.frameCount.toDouble() / duration.toDouble(DurationUnit.SECONDS)),
                             frames = frames,
-                            startupTimeInfo = startupTimeInfo
+                            startupTimeInfo = startupTimeInfo,
+                            memoryStats = memoryStats
                         ).generateStats()
                         reportBenchmarkStats(stats, results)
                         currentBenchmarkIndex++

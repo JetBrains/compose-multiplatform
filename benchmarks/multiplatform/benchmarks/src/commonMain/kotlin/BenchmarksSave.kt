@@ -53,7 +53,8 @@ fun saveBenchmarkStatsOnDisk(name: String, stats: BenchmarkStats) {
             SystemFileSystem.sink(path).writeText(text)
             println("CSV results saved to ${SystemFileSystem.resolve(path)}")
             println()
-        } else if (Config.saveStatsToJSON) {
+        }
+        if (Config.saveStatsToJSON) {
             saveJson(name, stats.toJsonString())
             println()
         }

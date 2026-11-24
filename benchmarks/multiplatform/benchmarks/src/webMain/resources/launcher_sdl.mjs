@@ -12,6 +12,7 @@ import { createRequire } from 'module';
 import path from 'path';
 import { inspect } from 'util';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { registerSkikoRuntimeTransform, createEmscriptenNativeGLBridge } from './skiko_emscripten_native_gl.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -693,9 +694,12 @@ export class NodeSdlBenchmarkLauncher extends BenchmarkLauncher {
                 }
                 if (this.nativeGL && typeof this.nativeGL.present === 'function') {
                     try {
-                        this.nativeGL.present(1);
-                        if (typeof this.nativeGL.makeContextCurrent === 'function') {
-                            this.nativeGL.makeContextCurrent(1);
+                        const ids = this.emscriptenBridge ? this.emscriptenBridge.contextIds() : [1];
+                        for (const id of ids) {
+                            this.nativeGL.present(id);
+                            if (typeof this.nativeGL.makeContextCurrent === 'function') {
+                                this.nativeGL.makeContextCurrent(id);
+                            }
                         }
                     } catch (e) {}
                 }
@@ -816,21 +820,39 @@ export class NodeSdlBenchmarkLauncher extends BenchmarkLauncher {
             if (!fs.existsSync(skikoPath)) {
                 throw new Error(`[NodeSdlLauncher] skiko.mjs not found next to the benchmark module (${skikoPath}); wasm-sdl needs the packaged Skiko runtime (skiko.mjs + skiko.wasm)`);
             }
+            // The published (Emscripten) runtime is adapted at load time; a native-host runtime is used as is.
+            const transformState = registerSkikoRuntimeTransform(skikoPath);
+            this.emscriptenBridge = createEmscriptenNativeGLBridge({
+                addon: this.nativeGL,
+                wasmPath: path.resolve(path.dirname(modulePath), 'skiko.wasm'),
+                translateShaders: process.env.SKIKO_NATIVE_GL_TRANSLATE_SHADERS !== '0',
+                checkErrors: process.env.SKIKO_NATIVE_GL_CHECK_ERRORS === '1'
+            });
+            globalThis.__skikoEmscriptenModuleArg = this.emscriptenBridge.moduleArg;
             const skiko = await import(pathToFileURL(skikoPath).href);
             this.skikoModule = skiko;
-            if (typeof skiko.setSkikoNativeGLHost !== 'function') {
-                throw new Error(`[NodeSdlLauncher] Native-host skiko.mjs does not export setSkikoNativeGLHost (${skikoPath})`);
+            if (transformState.nativeHostRuntime) {
+                if (typeof skiko.setSkikoNativeGLHost !== 'function') {
+                    throw new Error(`[NodeSdlLauncher] Native-host skiko.mjs does not export setSkikoNativeGLHost (${skikoPath})`);
+                }
+                this.emscriptenBridge = null;
+                const nativeHost = this.nativeGLHost || createSkikoNativeGLHost(this.nativeGL);
+                this.nativeGLHost = nativeHost;
+                globalThis.__skikoNativeGL = nativeHost;
+                skiko.setSkikoNativeGLHost(nativeHost);
+                if (!skiko.GL || typeof skiko.GL.createContext !== 'function' || typeof skiko.GL.makeContextCurrent !== 'function') {
+                    throw new Error('[NodeSdlLauncher] Native-host Skiko runtime did not export GL.createContext/makeContextCurrent');
+                }
+                await skiko.awaitSkiko;
+                globalThis.__skikoGL = skiko.GL;
+                console.log('[NodeSdlLauncher] Native-host Skiko GL attached via setSkikoNativeGLHost');
+            } else if (transformState.transformed) {
+                await skiko.awaitSkiko;
+                globalThis.__skikoGL = this.emscriptenBridge.installNativeContexts();
+                console.log('[NodeSdlLauncher] Published Skiko runtime attached to native_skiko.node via instantiateWasm');
+            } else {
+                throw new Error(`[NodeSdlLauncher] skiko.mjs was not loaded through the native GL transform (${skikoPath})`);
             }
-            const nativeHost = this.nativeGLHost || createSkikoNativeGLHost(this.nativeGL);
-            this.nativeGLHost = nativeHost;
-            globalThis.__skikoNativeGL = nativeHost;
-            skiko.setSkikoNativeGLHost(nativeHost);
-            if (!skiko.GL || typeof skiko.GL.createContext !== 'function' || typeof skiko.GL.makeContextCurrent !== 'function') {
-                throw new Error('[NodeSdlLauncher] Native-host Skiko runtime did not export GL.createContext/makeContextCurrent');
-            }
-            await skiko.awaitSkiko;
-            globalThis.__skikoGL = skiko.GL;
-            console.log('[NodeSdlLauncher] Native-host Skiko GL attached via setSkikoNativeGLHost');
 
             const wasmModule = await import(modulePath);
             if (wasmModule.sdlBenchmarksRunner) {
@@ -894,6 +916,8 @@ export class NodeSdlBenchmarkLauncher extends BenchmarkLauncher {
         try {
             if (this.skikoModule && typeof this.skikoModule.getSkikoGLImportUsage === 'function') {
                 print(`[NodeSdlLauncher] ${title}:`, JSON.stringify(this.skikoModule.getSkikoGLImportUsage()));
+            } else if (this.emscriptenBridge) {
+                print(`[NodeSdlLauncher] ${title}:`, JSON.stringify(this.emscriptenBridge.report()));
             }
         } catch {}
     }

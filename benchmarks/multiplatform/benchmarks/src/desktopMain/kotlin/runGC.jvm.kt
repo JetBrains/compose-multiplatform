@@ -1,3 +1,3 @@
 actual fun runGC() {
-    System.gc()
+    MemoryProfiler.forceGC()
 }

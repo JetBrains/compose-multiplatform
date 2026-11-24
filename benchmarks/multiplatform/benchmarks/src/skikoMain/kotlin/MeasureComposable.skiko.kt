@@ -83,7 +83,16 @@ internal actual suspend fun measureComposable(
             yieldEventLoop()
         }
 
-        runGC()
+        MemoryProfiler.forceGC()
+        val baselineMemory = MemoryProfiler.snapshot()
+        var peakHeap = baselineMemory.heapUsedBytes
+        var peakProcess = baselineMemory.totalProcessBytes
+
+        fun sampleMemory() {
+            val sample = MemoryProfiler.snapshot()
+            if (sample.heapUsedBytes > peakHeap) peakHeap = sample.heapUsedBytes
+            if (sample.totalProcessBytes > peakProcess) peakProcess = sample.totalProcessBytes
+        }
 
         var cpuTotalTime = Duration.ZERO
         var gpuTotalTime = Duration.ZERO
@@ -97,6 +106,9 @@ internal actual suspend fun measureComposable(
                     }
                     graphicsContext?.present()
                     yieldEventLoop()
+                    if (it % 20 == 0 || it == frameCount - 1) {
+                        sampleMemory()
+                    }
                 }
             }
             cpuTotalTime -= gpuTotalTime
@@ -107,7 +119,7 @@ internal actual suspend fun measureComposable(
         }
 
         if (Config.isModeEnabled(Mode.REAL)) {
-            runGC()
+            MemoryProfiler.forceGC()
             repeat(frameCount) {
                 val frameStart = markNow()
                 scene.mimicSkikoRender(surface, it * nanosPerFrame, width, height)
@@ -121,11 +133,16 @@ internal actual suspend fun measureComposable(
                 cpuTotalTime += cpuTime
                 gpuTotalTime += gpuTime
                 yieldEventLoop()
+                if (it % 20 == 0 || it == frameCount - 1) {
+                    sampleMemory()
+                }
             }
         }
 
         var startupTimeInfo: StartupTimeInfo? = null
         if (Config.isModeEnabled(Mode.STARTUP)) {
+            val preStartupMemory = MemoryProfiler.snapshot()
+            val initialMemory = mainMemorySnapshot
             val processStart = getProcessStartTime()
             val firstFrameMeasureStart = markNow()
             scene.mimicSkikoRender(surface, 0, width, height)
@@ -134,6 +151,9 @@ internal actual suspend fun measureComposable(
             graphicsContext?.present()
             val firstFrameMark = markNow()
             val timeOfFirstFrame = firstFrameMark - firstFrameMeasureStart
+            val firstFrameMemory = MemoryProfiler.snapshot()
+            var startupPeakHeap = maxOf(initialMemory.heapUsedBytes, firstFrameMemory.heapUsedBytes)
+            var startupPeakProcess = maxOf(initialMemory.totalProcessBytes, firstFrameMemory.totalProcessBytes)
 
             val startupFramesCount = Config.startupFrameCount
             val startupFrames = MutableList(startupFramesCount) { Duration.ZERO }
@@ -144,9 +164,21 @@ internal actual suspend fun measureComposable(
                 graphicsContext?.awaitGPUCompletion()
                 graphicsContext?.present()
                 startupFrames[i] = frameStart.elapsedNow()
+                val frameSample = MemoryProfiler.snapshot()
+                if (frameSample.heapUsedBytes > startupPeakHeap) startupPeakHeap = frameSample.heapUsedBytes
+                if (frameSample.totalProcessBytes > startupPeakProcess) startupPeakProcess = frameSample.totalProcessBytes
             }
             val nthFrameMark = markNow()
             val timeToNthFrame = nthFrameMark - firstFrameMark
+
+            val startupMemoryInfo = StartupMemoryInfo(
+                initialHeapBytes = initialMemory.heapUsedBytes,
+                firstFrameHeapBytes = firstFrameMemory.heapUsedBytes,
+                peakHeapBytes = startupPeakHeap,
+                initialProcessBytes = initialMemory.totalProcessBytes,
+                firstFrameProcessBytes = firstFrameMemory.totalProcessBytes,
+                peakProcessBytes = startupPeakProcess
+            )
 
             startupTimeInfo = StartupTimeInfo(
                 timeToMain = processStart?.let { mainTime - it },
@@ -154,7 +186,8 @@ internal actual suspend fun measureComposable(
                 timeOfFirstFrame = timeOfFirstFrame,
                 timeToNthFrame = timeToNthFrame,
                 nthFrameCount = startupFramesCount,
-                longestFrames = startupFrames.sortedDescending().take(Config.startupLongestFramesCount)
+                longestFrames = startupFrames.sortedDescending().take(Config.startupLongestFramesCount),
+                memoryInfo = startupMemoryInfo
             )
         }
 
@@ -162,7 +195,7 @@ internal actual suspend fun measureComposable(
             var nextVSync = Duration.ZERO
             var missedFrames = 0;
 
-            runGC()
+            MemoryProfiler.forceGC()
 
             val start = markNow()
 
@@ -193,17 +226,44 @@ internal actual suspend fun measureComposable(
                 }
 
                 yieldEventLoop()
+                if (it % 20 == 0 || it == frameCount - 1) {
+                    sampleMemory()
+                }
             }
+        }
+
+        sampleMemory()
+        val postRunMemory = MemoryProfiler.snapshot()
+        MemoryProfiler.forceGC()
+        val postGcMemory = MemoryProfiler.snapshot()
+
+        val memoryStats = MemoryStats(
+            baselineHeapBytes = baselineMemory.heapUsedBytes,
+            peakHeapBytes = maxOf(peakHeap, postRunMemory.heapUsedBytes),
+            retainedHeapBytes = postGcMemory.heapUsedBytes,
+            baselineProcessBytes = baselineMemory.totalProcessBytes,
+            peakProcessBytes = maxOf(peakProcess, postRunMemory.totalProcessBytes),
+            retainedProcessBytes = postGcMemory.totalProcessBytes
+        )
+
+        val totalTime = cpuTotalTime + gpuTotalTime
+        val totalSeconds = totalTime.toDouble(DurationUnit.SECONDS)
+        val fps = if (totalSeconds > 0.0 && frameCount > 0) frameCount.toDouble() / totalSeconds else 0.0
+        val frameInfo = if (frameCount > 0 && totalSeconds > 0.0) {
+            FrameInfo(cpuTotalTime / frameCount, gpuTotalTime / frameCount)
+        } else {
+            startupTimeInfo?.let { FrameInfo(it.timeOfFirstFrame, Duration.ZERO) }
         }
 
         return BenchmarkResult(
             name,
             nanosPerFrame.nanoseconds,
             BenchmarkConditions(frameCount, warmupCount),
-            FrameInfo(cpuTotalTime / frameCount, gpuTotalTime / frameCount),
-            FPSInfo(frameCount.toDouble() / (cpuTotalTime + gpuTotalTime).toDouble(DurationUnit.SECONDS)),
+            frameInfo,
+            FPSInfo(fps),
             frames,
-            startupTimeInfo
+            startupTimeInfo,
+            memoryStats = memoryStats
         )
     } finally {
         scene.close()
