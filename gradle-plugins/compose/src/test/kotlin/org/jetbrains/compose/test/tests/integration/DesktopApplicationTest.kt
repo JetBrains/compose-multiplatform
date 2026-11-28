@@ -182,6 +182,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             checkImageAfterBuild()
             assertNotEqualTextFiles(file("main-methods.actual.txt"), file("main-methods.expected.txt"))
         }
+        checkMacAppSignatureIsValid(release = true)
     }
 
     @Test
@@ -209,6 +210,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             val jarsCount = appDir.listFiles()?.count { it.name.endsWith(".jar", ignoreCase = true) } ?: 0
             assert(jarsCount == 1)
         }
+        checkMacAppSignatureIsValid(release = true)
     }
 
     private val testPackageAppDirSubPath: String
@@ -249,6 +251,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 assertTrue(jars.isNotEmpty(), "No jars in the synced distributable at $appDir")
             }
         }
+        checkMacAppSignatureIsValid(release = true)
 
         // Check that there are no problems in Gradle's validation of task outputs (e.g. implicit dependencies)
         gradle(":clean", ":createReleaseDistributable", ":packageReleaseDistributionForCurrentOS").checks {
@@ -347,6 +350,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             check.taskSuccessful(":package${ext.uppercaseFirstChar()}")
             check.taskSuccessful(":packageDistributionForCurrentOS")
         }
+        checkMacAppSignatureIsValid(release = false)
     }
 
     @Test
@@ -512,6 +516,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 val expectedInfoPlistNormalized = expectedInfoPlist.readText().normalized()
                 assertEquals(expectedInfoPlistNormalized, actualInfoPlistNormalized)
             }
+            checkMacAppSignatureIsValid(release = false)
         }
     }
 
