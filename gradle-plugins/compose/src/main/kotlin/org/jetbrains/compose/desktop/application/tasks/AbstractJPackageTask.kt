@@ -29,6 +29,7 @@ import org.gradle.process.ExecResult
 import org.gradle.work.ChangeType
 import org.gradle.work.DisableCachingByDefault
 import org.gradle.work.InputChanges
+import org.jetbrains.compose.desktop.application.dsl.AotConfiguration
 import org.jetbrains.compose.desktop.application.dsl.FileAssociation
 import org.jetbrains.compose.desktop.application.dsl.MacOSSigningSettings
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -44,6 +45,7 @@ import org.jetbrains.compose.desktop.application.internal.NoCertificateSigner
 import org.jetbrains.compose.desktop.application.internal.PlistKeys
 import org.jetbrains.compose.desktop.application.internal.SKIKO_LIBRARY_PATH
 import org.jetbrains.compose.desktop.application.internal.cliArg
+import org.jetbrains.compose.desktop.application.internal.executeAotTrainingRun
 import org.jetbrains.compose.desktop.application.internal.files.FileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.MacJarSignFileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.SimpleFileCopyingProcessor
@@ -156,6 +158,13 @@ abstract class AbstractJPackageTask @Inject constructor(
     @get:Input
     @get:Optional
     val launcherJvmArgs: ListProperty<String> = objects.listProperty(String::class.java)
+
+    /**
+     * The AOT configuration; only applicable to [TargetFormat.AppImage].
+     */
+    @get:Input
+    @get:Optional
+    internal val aotConfig: Property<AotConfiguration> = objects.property()
 
     @get:Input
     val packageName: Property<String> = objects.property()
@@ -645,9 +654,24 @@ abstract class AbstractJPackageTask @Inject constructor(
 
     override fun checkResult(result: ExecResult) {
         super.checkResult(result)
+        // The archive must be created before the app is (re-)signed in modifyRuntimeOnMacOsIfNeeded, as adding it
+        // invalidates the signature.
+        createAotArchiveIfNeeded()
         modifyRuntimeOnMacOsIfNeeded()
         val outputFile = findOutputFileOrDir(destinationDir.ioFile, targetFormat)
         logger.lifecycle("The distribution is written to ${outputFile.canonicalPath}")
+    }
+
+    private fun createAotArchiveIfNeeded() {
+        if (targetFormat != TargetFormat.AppImage) return
+        val aotConfig = aotConfig.orNull ?: return
+        if (!aotConfig.mode.needsTrainingRun) return
+
+        execOperations.executeAotTrainingRun(
+            appImageRootDir = destinationDir.get(),
+            packageName = packageName.get(),
+            aotConfig = aotConfig
+        )
     }
 
     private fun modifyRuntimeOnMacOsIfNeeded() {

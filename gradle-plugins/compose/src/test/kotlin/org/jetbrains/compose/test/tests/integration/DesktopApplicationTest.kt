@@ -843,18 +843,19 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         fun testPackageAndRun(release: Boolean) {
             val releaseTag = if (release) "Release" else ""
             val packageTaskName = ":package${releaseTag}DistributionForCurrentOS"
-            val createAotArchiveTaskName = ":create${releaseTag}AotArchive"
+            val createDistributableImplTaskName = ":create${releaseTag}DistributableImpl"
             val runDistributableTaskName = ":run${releaseTag}Distributable"
             gradle(packageTaskName).checks {
                 check.taskSuccessful(packageTaskName)
-                check.taskSuccessful(createAotArchiveTaskName)
+                check.taskSuccessful(createDistributableImplTaskName)
                 check.logContains("[cds] Dumping shared data to file")
                 check.logContains("Running app to create archive: true")
             }
+            checkMacAppSignatureIsValid(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
-                check.taskUpToDate(createAotArchiveTaskName)
+                check.taskUpToDate(createDistributableImplTaskName)
                 check.logContainsMatch(appCdsLoggedArchivePathRegex)
                 check.logContains("Running app to create archive: false")
                 check.logDoesntContain("[cds] Specified shared archive not found")
@@ -873,13 +874,14 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         fun testPackageAndRun(release: Boolean) {
             val releaseTag = if (release) "Release" else ""
             val createDistributableTaskName = ":create${releaseTag}Distributable"
-            val createAotArchiveTaskName = ":create${releaseTag}AotArchive"
+            val createDistributableImplTaskName = ":create${releaseTag}DistributableImpl"
             gradle(createDistributableTaskName).checks {
                 check.taskSuccessful(createDistributableTaskName)
-                check.taskSuccessful(createAotArchiveTaskName)
+                check.taskSuccessful(createDistributableImplTaskName)
                 check.logContains("[cds] Dumping shared data to file")
                 check.logContains("Running app to create archive: true")
             }
+            checkMacAppSignatureIsValid(release)
         }
 
         testPackageAndRun(release = true)
@@ -898,7 +900,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
 
         gradle(":syncReleaseDistributable").checks {
             check.taskSuccessful(":createReleaseDistributable")
-            check.taskSuccessful(":createReleaseAotArchive")
+            check.taskSuccessful(":createReleaseDistributableImpl")
             check.taskSuccessful(":syncReleaseDistributable")
 
             val syncedDir = file("build/syncedReleaseDistributable")
@@ -920,19 +922,20 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         fun testPackageAndRun(release: Boolean) {
             val releaseTag = if (release) "Release" else ""
             val packageTaskName = ":package${releaseTag}DistributionForCurrentOS"
-            val createAotArchiveTaskName = ":create${releaseTag}AotArchive"
+            val createDistributableImplTaskName = ":create${releaseTag}DistributableImpl"
             val runDistributableTaskName = ":run${releaseTag}Distributable"
             gradle(packageTaskName).checks {
                 check.taskSuccessful(packageTaskName)
-                check.taskSuccessful(createAotArchiveTaskName)
+                check.taskSuccessful(createDistributableImplTaskName)
                 check.logContains("[aot] Selected AOTMode=record because AOTCacheOutput is specified")
                 check.logContains("AOTCache creation is complete")
                 check.logContains("Running app to create archive: true")
             }
+            checkMacAppSignatureIsValid(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
-                check.taskUpToDate(createAotArchiveTaskName)
+                check.taskUpToDate(createDistributableImplTaskName)
                 check.logContains("[aot] Opened AOT cache")
                 check.logContains("[aot] Using AOT-linked classes: true")
                 check.logContains("Running app to create archive: false")
@@ -947,17 +950,41 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         fun testPackageAndRun(release: Boolean) {
             val releaseTag = if (release) "Release" else ""
             val createDistributableTaskName = ":create${releaseTag}Distributable"
-            val createAotArchiveTaskName = ":create${releaseTag}AotArchive"
+            val createDistributableImplTaskName = ":create${releaseTag}DistributableImpl"
             gradle(createDistributableTaskName).checks {
                 check.taskSuccessful(createDistributableTaskName)
-                check.taskSuccessful(createAotArchiveTaskName)
+                check.taskSuccessful(createDistributableImplTaskName)
                 check.logContains("[aot] Selected AOTMode=record because AOTCacheOutput is specified")
                 check.logContains("AOTCache creation is complete")
                 check.logContains("Running app to create archive: true")
             }
+            checkMacAppSignatureIsValid(release)
         }
 
         testPackageAndRun(release = true)
+    }
+
+    /**
+     * Checks that the signature of the packaged macOS app is valid, if the app is signed.
+     *
+     * Note that without a signing identity, the app is signed ad hoc on Apple Silicon, but is left unsigned on Intel.
+     */
+    private fun TestProject.checkMacAppSignatureIsValid(release: Boolean) {
+        if (currentOS != OS.MacOS) return
+
+        val appImageRootDir = file("build/compose/binaries/main${if (release) "-release" else ""}/app")
+        val appDir = appImageRootDir.listFiles { file -> file.name.endsWith(".app") }!!.single()
+
+        // A signed bundle always has the seal of its resources.
+        // Note that removing the signature deletes the file, but leaves the (empty) _CodeSignature directory.
+        if (!appDir.resolve("Contents/_CodeSignature/CodeResources").isFile) return
+
+        val result = runProcess(
+            tool = MacUtils.codesign,
+            args = listOf("--verify", "--deep", "--strict", "--verbose", appDir.absolutePath),
+            checkExitCodeIsNormal = false
+        )
+        assertEquals(0, result.exitCode, "Invalid app signature:\n${result.err}")
     }
 
     private fun TestProject.enableJoinOutputJars() {
