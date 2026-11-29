@@ -106,6 +106,10 @@ internal object MacUtils {
         File("/usr/bin/security").checkExistingFile()
     }
 
+    val hdiutil: File by lazy {
+        File("/usr/bin/hdiutil").checkExistingFile()
+    }
+
     val xcrun: File by lazy {
         File("/usr/bin/xcrun").checkExistingFile()
     }

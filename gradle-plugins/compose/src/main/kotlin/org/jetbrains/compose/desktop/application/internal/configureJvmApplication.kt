@@ -169,6 +169,10 @@ private fun JvmApplicationContext.configurePackagingTasks(
                 checkRuntime = commonTasks.checkRuntime,
                 unpackDefaultResources = commonTasks.unpackDefaultResources
             )
+            val aotConfig = buildType.aot
+            if ((targetFormat == TargetFormat.Dmg) && aotConfig.mode.needsTrainingRun) {
+                this.aotConfig.set(aotConfig)
+            }
         }
 
         if (targetFormat.isCompatibleWith(OS.MacOS)) {
