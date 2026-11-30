@@ -46,6 +46,7 @@ import org.jetbrains.compose.desktop.application.internal.PlistKeys
 import org.jetbrains.compose.desktop.application.internal.SKIKO_LIBRARY_PATH
 import org.jetbrains.compose.desktop.application.internal.cliArg
 import org.jetbrains.compose.desktop.application.internal.executeAotTrainingRun
+import org.jetbrains.compose.desktop.application.internal.restoreDmgModificationTimes
 import org.jetbrains.compose.desktop.application.internal.files.FileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.MacJarSignFileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.SimpleFileCopyingProcessor
@@ -160,7 +161,7 @@ abstract class AbstractJPackageTask @Inject constructor(
     val launcherJvmArgs: ListProperty<String> = objects.listProperty(String::class.java)
 
     /**
-     * The AOT configuration; only applicable to [TargetFormat.AppImage].
+     * The AOT configuration; only applicable to [TargetFormat.AppImage] and [TargetFormat.Dmg].
      */
     @get:Input
     @get:Optional
@@ -658,8 +659,27 @@ abstract class AbstractJPackageTask @Inject constructor(
         // invalidates the signature.
         createAotArchiveIfNeeded()
         modifyRuntimeOnMacOsIfNeeded()
+        restoreDmgModificationTimesIfNeeded()
         val outputFile = findOutputFileOrDir(destinationDir.ioFile, targetFormat)
         logger.lifecycle("The distribution is written to ${outputFile.canonicalPath}")
+    }
+
+    /**
+     * `jpackage` doesn't preserve the modification times of the app's files when creating a DMG, which causes the JVM
+     * to reject the class archive created by the AOT training run, so restore them.
+     *
+     * See https://youtrack.jetbrains.com/issue/JBR-10872/jpackage-doesnt-preserve-file-modification-times-when-creating-a-DMG
+     */
+    private fun restoreDmgModificationTimesIfNeeded() {
+        if (currentOS != OS.MacOS || targetFormat != TargetFormat.Dmg) return
+        val aotConfig = aotConfig.orNull ?: return
+        if (!aotConfig.mode.needsTrainingRun) return
+
+        runExternalTool.restoreDmgModificationTimes(
+            dmg = findOutputFileOrDir(destinationDir.ioFile, targetFormat),
+            appDir = appImage.ioFile.resolve("${packageName.get()}.app"),
+            workDir = workingDir.ioFile.resolve("restoreDmgModificationTimes")
+        )
     }
 
     private fun createAotArchiveIfNeeded() {

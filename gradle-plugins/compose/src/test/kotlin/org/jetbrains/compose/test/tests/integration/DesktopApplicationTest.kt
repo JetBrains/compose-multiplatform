@@ -864,6 +864,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 check.logContains("Running app to create archive: true")
             }
             checkMacAppSignatureIsValid(release)
+            checkMacAppRunsFromDmg(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -944,6 +945,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 check.logContains("Running app to create archive: true")
             }
             checkMacAppSignatureIsValid(release)
+            checkMacAppRunsFromDmg(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -997,6 +999,39 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             checkExitCodeIsNormal = false
         )
         assertEquals(0, result.exitCode, "Invalid app signature:\n${result.err}")
+    }
+
+    /**
+     * Checks that the macOS app runs from the packaged DMG.
+     *
+     * The test project is configured with `exitAppOnAotFailure = true`, so this also checks that the app's class
+     * archive can be used when the app is installed from the DMG.
+     */
+    private fun TestProject.checkMacAppRunsFromDmg(release: Boolean) {
+        if (currentOS != OS.MacOS) return
+
+        val dmgDir = file("build/compose/binaries/main${if (release) "-release" else ""}/dmg")
+        val dmg = dmgDir.listFiles { file -> file.extension == "dmg" }!!.single()
+        val mountPoint = file("build/dmg-mount").apply { mkdirs() }
+        runProcess(
+            tool = MacUtils.hdiutil,
+            args = listOf("attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mountPoint.absolutePath, dmg.absolutePath)
+        )
+        try {
+            val appDir = mountPoint.listFiles { file -> file.name.endsWith(".app") }!!.single()
+            val result = runProcess(
+                tool = appDir.resolve("Contents/MacOS/${appDir.nameWithoutExtension}"),
+                args = emptyList(),
+                checkExitCodeIsNormal = false
+            )
+            assertEquals(0, result.exitCode, "Running the app from the DMG failed:\n${result.out}\n${result.err}")
+            assertTrue(
+                "Running app to create archive: false" in result.out,
+                "Unexpected output when running the app from the DMG:\n${result.out}"
+            )
+        } finally {
+            runProcess(tool = MacUtils.hdiutil, args = listOf("detach", mountPoint.absolutePath))
+        }
     }
 
     private fun TestProject.enableJoinOutputJars() {
