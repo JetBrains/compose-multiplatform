@@ -143,29 +143,17 @@ private fun JvmApplicationContext.configurePackagingTasks(
             unpackDefaultResources = commonTasks.unpackDefaultResources,
             runProguard = runProguard
         )
-    }
-
-    val aotConfig = buildType.aot
-    val createAotArchive = if (aotConfig.mode.needsTrainingRun) {
-        tasks.register<AbstractCreateAotArchiveTask>(
-            taskNameAction = "create",
-            taskNameObject = "aotArchive",
-            args = listOf(createDistributableImpl),
-            isHidden = true,
-        ) {
-            dependsOn(createDistributableImpl)
+        val aotConfig = buildType.aot
+        if (aotConfig.mode.needsTrainingRun) {
             this.aotConfig.set(aotConfig)
         }
-    } else null
+    }
 
     val createDistributable = tasks.register<AbstractCreateDistributableTask>(
         taskNameAction = "create",
         taskNameObject = "distributable",
     ) {
         dependsOn(createDistributableImpl)
-        if (createAotArchive != null) {
-            dependsOn(createAotArchive)
-        }
         destinationDir.set(createDistributableImpl.flatMap { it.destinationDir })
     }
 
