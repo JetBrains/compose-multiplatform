@@ -685,6 +685,17 @@ abstract class AbstractJPackageTask @Inject constructor(
             target = runtimeDir.resolve("Contents/embedded.provisionprofile"),
             overwrite = true
         )
+
+        // Add the file associations' icons.
+        if (iconMapping.isNotEmpty()) {
+            for ((originalIcon, newIcon) in iconMapping) {
+                if (originalIcon.exists()) {
+                    newIcon.ensureParentDirsCreated()
+                    originalIcon.copyTo(newIcon)
+                }
+            }
+        }
+
         val appEntitlementsFile = macEntitlementsFile.ioFileOrNull
         val runtimeEntitlementsFile = macRuntimeEntitlementsFile.ioFileOrNull
 
@@ -700,15 +711,6 @@ abstract class AbstractJPackageTask @Inject constructor(
 
         macSigner.sign(runtimeDir, runtimeEntitlementsFile, forceEntitlements = true)
         macSigner.sign(appDir, appEntitlementsFile, forceEntitlements = true)
-        
-        if (iconMapping.isNotEmpty()) {
-            for ((originalIcon, newIcon) in iconMapping) {
-                if (originalIcon.exists()) {
-                    newIcon.ensureParentDirsCreated()
-                    originalIcon.copyTo(newIcon)
-                }
-            }
-        }
     }
 
     override fun initState() {
