@@ -131,7 +131,6 @@ _Changes since 1.12.2_
 - Fix a crash when reopening a `DropdownMenu` after device rotation [#3423](https://github.com/JetBrains/compose-multiplatform-core/pull/3423)
 - Fix the focused text field being covered by the keyboard after device rotation [#3407](https://github.com/JetBrains/compose-multiplatform-core/pull/3407)
 - Fix incorrect keyboard insets after Compose view geometry changes [#3407](https://github.com/JetBrains/compose-multiplatform-core/pull/3407)
-- Fixed a crash when a TextField lost focus due to a Dialog being displayed [#3458](https://github.com/JetBrains/compose-multiplatform-core/pull/3458)
 - Align overscroll snapping animation with iOS animation [#3432](https://github.com/JetBrains/compose-multiplatform-core/pull/3432)
 - Fix toggleable state announcement and match it with the native `UISwitch` / `Toggle` [#3445](https://github.com/JetBrains/compose-multiplatform-core/pull/3445)
 - Fix incorrect `UIStepper` positioning in interop views that overlap UIKit safe areas [#3490](https://github.com/JetBrains/compose-multiplatform-core/pull/3490)
