@@ -10,7 +10,7 @@ _Changes since 1.12.2_
 
 ### Web
 
-- ComposeViewportConfiguration is no longer experimental [#3300](https://github.com/JetBrains/compose-multiplatform-core/pull/3300)
+- `ComposeViewportConfiguration` is no longer experimental [#3300](https://github.com/JetBrains/compose-multiplatform-core/pull/3300)
 - `preloadFont`, `preloadImageBitmap`, `preloadImageVector` are no longer experimental [#5711](https://github.com/JetBrains/compose-multiplatform/pull/5711)
 
 ## Breaking Changes
@@ -52,13 +52,13 @@ _Changes since 1.12.2_
 
 ### Multiple Platforms
 
-- Add support for mediaQuery calls which allows to modify Composables depending on device characteristics [#3339](https://github.com/JetBrains/compose-multiplatform-core/pull/3339)
+- Add support for `mediaQuery` calls which allows to modify Composables depending on device characteristics [#3339](https://github.com/JetBrains/compose-multiplatform-core/pull/3339)
 - Remove `ComposeUiFlags.areWindowInsetsRulersEnabled` in favor of `WindowInsetsRulers.disable()` [#3211](https://github.com/JetBrains/compose-multiplatform-core/pull/3211)
 - Support for rendering `Bullet` annotations in `AnnotatedString` [#3400](https://github.com/JetBrains/compose-multiplatform-core/pull/3400)
 
 ### iOS
 
-- Use UIView layout and draw phases to run corresponding operation for Compose containers [#3212](https://github.com/JetBrains/compose-multiplatform-core/pull/3212)
+- Use `UIView` layout and draw phases to run corresponding operation for Compose containers [#3212](https://github.com/JetBrains/compose-multiplatform-core/pull/3212)
 - Added possibility to configure `spellCheckingType` for textfields with `usingNativeTextInput = true` via `PlatformImeOptions` [#3305](https://github.com/JetBrains/compose-multiplatform-core/pull/3305)
 - Support iOS Dynamic Type font scaling based on accessibility settings [#3306](https://github.com/JetBrains/compose-multiplatform-core/pull/3306)
 - Support preferred-size reporting for Compose hosting views (ComposeHostingView / ComposeHostingViewController) embedded in UIKit or SwiftUI through `sizeThatFits` proposals. Keep the default `ComposeContainerConfiguration.preferredSizeReportingStrategy = PreferredSizeReportingStrategy.SizeThatFits`, for UIKit and SwiftUI on iOS 16 and later. For SwiftUI on iOS < 16, use `PreferredSizeReportingStrategy.IntrinsicContentSize` [#2984](https://github.com/JetBrains/compose-multiplatform-core/pull/2984)
@@ -105,7 +105,7 @@ _Changes since 1.12.2_
 - Dragging to select text will now automatically scroll the contents of a `SelectionContainer` when dragging to outside the container, without the need to jiggle the mouse/pointer [#3390](https://github.com/JetBrains/compose-multiplatform-core/pull/3390)
 - Performance improvement: removed stack trace allocation when internal coroutines are cancelled on a hot path [#3411](https://github.com/JetBrains/compose-multiplatform-core/pull/3411)
 - Detect stale resolved fonts in Skia paragraph intrinsics to better handle async font resolution updates [#2789](https://github.com/JetBrains/compose-multiplatform-core/pull/2789)
-  - Propagate font resolution callbacks through paragraph building and layout layers.
+  - Propagate font resolution callbacks through paragraph building and layout layers
 - Fixed text with `textIndent` wrapping unexpectedly: the indentation is now included into the paragraph's intrinsic width [#3400](https://github.com/JetBrains/compose-multiplatform-core/pull/3400)
 - Fixed `TextAutoSize` not shrinking text with ellipsis overflow on Skiko targets [#3489](https://github.com/JetBrains/compose-multiplatform-core/pull/3489)
 - Fix `Stroke(join = StrokeJoin.Round)` and `Stroke(miter = 0f)` being ignored; the default `Paint()` stroke join, miter limit and filter quality now match Android (`Miter`, `4f`, `Low`) [#3528](https://github.com/JetBrains/compose-multiplatform-core/pull/3528)
