@@ -105,7 +105,7 @@ _Changes since 1.12.2_
 - Dragging to select text will now automatically scroll the contents of a `SelectionContainer` when dragging to outside the container, without the need to jiggle the mouse/pointer [#3390](https://github.com/JetBrains/compose-multiplatform-core/pull/3390)
 - Performance improvement: removed stack trace allocation when internal coroutines are cancelled on a hot path [#3411](https://github.com/JetBrains/compose-multiplatform-core/pull/3411)
 - Detect stale resolved fonts in Skia paragraph intrinsics to better handle async font resolution updates [#2789](https://github.com/JetBrains/compose-multiplatform-core/pull/2789)
-  - Propagate font resolution callbacks through paragraph building and layout layers
+- Propagate font resolution callbacks through paragraph building and layout layers
 - Fixed text with `textIndent` wrapping unexpectedly: the indentation is now included into the paragraph's intrinsic width [#3400](https://github.com/JetBrains/compose-multiplatform-core/pull/3400)
 - Fixed `TextAutoSize` not shrinking text with ellipsis overflow on Skiko targets [#3489](https://github.com/JetBrains/compose-multiplatform-core/pull/3489)
 - Fix `Stroke(join = StrokeJoin.Round)` and `Stroke(miter = 0f)` being ignored; the default `Paint()` stroke join, miter limit and filter quality now match Android (`Miter`, `4f`, `Low`) [#3528](https://github.com/JetBrains/compose-multiplatform-core/pull/3528)
