@@ -10,7 +10,6 @@ _Changes since 1.12.2_
 
 ### Web
 
-- ComposeViewportConfiguration is no longer experimental [#3297](https://github.com/JetBrains/compose-multiplatform-core/pull/3297)
 - ComposeViewportConfiguration is no longer experimental [#3300](https://github.com/JetBrains/compose-multiplatform-core/pull/3300)
 - `preloadFont`, `preloadImageBitmap`, `preloadImageVector` are no longer experimental [#5711](https://github.com/JetBrains/compose-multiplatform/pull/5711)
 
@@ -86,7 +85,6 @@ _Changes since 1.12.2_
 - Added experimental support for system window insets on Web [#3202](https://github.com/JetBrains/compose-multiplatform-core/pull/3202)
 - Added support to LazyLayouts to run some work without blocking current frame's painting [#2929](https://github.com/JetBrains/compose-multiplatform-core/pull/2929)
 - Disposing Compose application automatically if parent container is destroyed [#3242](https://github.com/JetBrains/compose-multiplatform-core/pull/3242)
--  [#3287](https://github.com/JetBrains/compose-multiplatform-core/pull/3287)
 - Deprecate `PointerIcon.Companion.fromKeyword` and introduce equivalent `PointerIcon` helper function instead [#3287](https://github.com/JetBrains/compose-multiplatform-core/pull/3287)
 - Add experimental API to render WebGL textures [#3323](https://github.com/JetBrains/compose-multiplatform-core/pull/3323)
 
@@ -104,7 +102,6 @@ _Changes since 1.12.2_
 
 - Fixes that `GraphicsLayer` with `CompositingStrategy.ModulateAlpha` does not apply `alpha` value without extra invalidation [#3204](https://github.com/JetBrains/compose-multiplatform-core/pull/3204)
 - Fixed an issue in `runComposeUiTest` V2 when input events required `waitForIdle` to be processed [#3302](https://github.com/JetBrains/compose-multiplatform-core/pull/3302)
-- Fix crash in cases when Skia returns null `ColorFilter` due to no-op parameter combination [#3319](https://github.com/JetBrains/compose-multiplatform-core/pull/3319)
 - Dragging to select text will now automatically scroll the contents of a `SelectionContainer` when dragging to outside the container, without the need to jiggle the mouse/pointer [#3390](https://github.com/JetBrains/compose-multiplatform-core/pull/3390)
 - Performance improvement: removed stack trace allocation when internal coroutines are cancelled on a hot path [#3411](https://github.com/JetBrains/compose-multiplatform-core/pull/3411)
 - Detect stale resolved fonts in Skia paragraph intrinsics to better handle async font resolution updates [#2789](https://github.com/JetBrains/compose-multiplatform-core/pull/2789)
@@ -126,13 +123,10 @@ _Changes since 1.12.2_
 - `KeyboardOptions.autoCorrectEnabled = false` now disables spell checking too (in addition to iOS autocorrection) in textfields with `usingNativeTextInput = true` [#3305](https://github.com/JetBrains/compose-multiplatform-core/pull/3305)
 - Fix an issue where back-swipe progress could exceed its maximum when a gesture moved beyond the window bounds [#3337](https://github.com/JetBrains/compose-multiplatform-core/pull/3337)
 - Fixed the system "Bold Text" accessibility setting not being applied to CJK characters when using `FontFamily.Default` [#3325](https://github.com/JetBrains/compose-multiplatform-core/pull/3325)
--  [#3346](https://github.com/JetBrains/compose-multiplatform-core/pull/3346)
 - Default Navigation3 push and pop transitions now follow the layout direction: in RTL layouts a push enters from the left edge and a pop reveals the previous entry from the right edge, matching native `UINavigationController` behavior [#3346](https://github.com/JetBrains/compose-multiplatform-core/pull/3346)
 - Fixed the `TextField` caret jumping to a later whitespace when tapping CJK punctuation [#3342](https://github.com/JetBrains/compose-multiplatform-core/pull/3342)
 - A focused text field now applies changed IME options without refocusing it [#3304](https://github.com/JetBrains/compose-multiplatform-core/pull/3304)
 - Fix position of Numeric popup-like keyboard on iPad [#3372](https://github.com/JetBrains/compose-multiplatform-core/pull/3372)
-- Fix issue where Toolbar is not visible on iOS < 16 [#3378](https://github.com/JetBrains/compose-multiplatform-core/pull/3378)
-- Fix issue where Toolbar does not appear when `SelectionContainer` has at least one `TextField` inside [#3378](https://github.com/JetBrains/compose-multiplatform-core/pull/3378)
 - Fix the issue where the context menu remains visible when the corresponding SelectionContainer hides [#3379](https://github.com/JetBrains/compose-multiplatform-core/pull/3379)
 - Fix a crash when reopening a `DropdownMenu` after device rotation [#3423](https://github.com/JetBrains/compose-multiplatform-core/pull/3423)
 - Fix the focused text field being covered by the keyboard after device rotation [#3407](https://github.com/JetBrains/compose-multiplatform-core/pull/3407)
