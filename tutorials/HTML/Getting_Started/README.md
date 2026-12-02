@@ -35,8 +35,8 @@ pluginManagement {
 ``` kotlin
 // Add compose gradle plugin
 plugins {
-    kotlin("multiplatform") version "2.5.0-RC"
-    id("org.jetbrains.compose") version "1.14.0-alpha01+dev5291"
+    kotlin("multiplatform") version "2.5.0"
+    id("org.jetbrains.compose") version "1.14.0-alpha01+dev5307"
 }
 
 // Add maven repositories
