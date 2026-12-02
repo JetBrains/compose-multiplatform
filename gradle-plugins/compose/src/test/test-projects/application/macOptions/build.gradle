@@ -1,3 +1,5 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 plugins {
     id "org.jetbrains.kotlin.jvm"
     id "org.jetbrains.kotlin.plugin.compose"
@@ -27,6 +29,7 @@ compose.desktop {
         mainClass = "MainKt"
         nativeDistributions {
             packageName = "TestPackage"
+            targetFormats(TargetFormat.Pkg)
             fileAssociation(
                     "text/kotlin",
                     "kot",
@@ -43,6 +46,7 @@ compose.desktop {
             macOS {
                 dockName = "CustomDockName"
                 minimumSystemVersion = "12.0"
+                appStore = %APP_STORE%
                 infoPlist {
                     extraKeysRawXml = extraInfoPlistKeys
                 }
