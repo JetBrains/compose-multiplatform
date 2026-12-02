@@ -79,7 +79,9 @@ internal actual suspend fun measureComposable(
             scene.mimicSkikoRender(surface, it * nanosPerFrame, width, height)
             surface.flushAndSubmit(false)
             graphicsContext?.awaitGPUCompletion()
-            graphicsContext?.present()
+            if (Config.swap) {
+                graphicsContext?.present()
+            }
             yieldEventLoop()
         }
 
@@ -104,7 +106,9 @@ internal actual suspend fun measureComposable(
                     gpuTotalTime += measureTime {
                         graphicsContext?.awaitGPUCompletion()
                     }
-                    graphicsContext?.present()
+                    if (Config.swap) {
+                        graphicsContext?.present()
+                    }
                     yieldEventLoop()
                     if (it % 20 == 0 || it == frameCount - 1) {
                         sampleMemory()
@@ -128,7 +132,9 @@ internal actual suspend fun measureComposable(
                 val gpuTime = measureTime {
                     graphicsContext?.awaitGPUCompletion()
                 }
-                graphicsContext?.present()
+                if (Config.swap) {
+                    graphicsContext?.present()
+                }
                 frames[it] = BenchmarkFrame(cpuTime, gpuTime)
                 cpuTotalTime += cpuTime
                 gpuTotalTime += gpuTime
@@ -148,7 +154,9 @@ internal actual suspend fun measureComposable(
             scene.mimicSkikoRender(surface, 0, width, height)
             surface.flushAndSubmit(false)
             graphicsContext?.awaitGPUCompletion()
-            graphicsContext?.present()
+            if (Config.swap) {
+                graphicsContext?.present()
+            }
             val firstFrameMark = markNow()
             val timeOfFirstFrame = firstFrameMark - firstFrameMeasureStart
             val firstFrameMemory = MemoryProfiler.snapshot()
@@ -162,7 +170,9 @@ internal actual suspend fun measureComposable(
                 scene.mimicSkikoRender(surface, (i + 1) * nanosPerFrame, width, height)
                 surface.flushAndSubmit(false)
                 graphicsContext?.awaitGPUCompletion()
-                graphicsContext?.present()
+                if (Config.swap) {
+                    graphicsContext?.present()
+                }
                 startupFrames[i] = frameStart.elapsedNow()
                 val frameSample = MemoryProfiler.snapshot()
                 if (frameSample.heapUsedBytes > startupPeakHeap) startupPeakHeap = frameSample.heapUsedBytes
@@ -202,13 +212,15 @@ internal actual suspend fun measureComposable(
             repeat(frameCount) {
                 val frameStart = start + nextVSync
 
-                scene.mimicSkikoRender(surface, it * nextVSync.inWholeNanoseconds, width, height)
+                scene.mimicSkikoRender(surface, nextVSync.inWholeNanoseconds, width, height)
                 surface.flushAndSubmit(false)
 
                 val cpuTime = frameStart.elapsedNow()
 
                 graphicsContext?.awaitGPUCompletion()
-                graphicsContext?.present()
+                if (Config.swap) {
+                    graphicsContext?.present()
+                }
 
                 val frameTime = frameStart.elapsedNow()
 

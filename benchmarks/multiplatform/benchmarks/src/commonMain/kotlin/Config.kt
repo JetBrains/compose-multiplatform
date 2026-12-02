@@ -48,6 +48,7 @@ object Args {
         var listBenchmarks: Boolean = false
         var startupFrameCount: Int? = null
         var startupLongestFramesCount: Int? = null
+        var swap: Boolean? = null
 
         for (arg in args) {
             if (arg.startsWith("modes=", ignoreCase = true)) {
@@ -80,6 +81,8 @@ object Args {
                 startupFrameCount = arg.substringAfter("=").toInt()
             } else if (arg.startsWith("startupLongestFramesCount=", ignoreCase = true)) {
                 startupLongestFramesCount = arg.substringAfter("=").toInt()
+            } else if (arg.startsWith("swap=", ignoreCase = true)) {
+                swap = arg.substringAfter("=").toBoolean()
             } else {
                 println("WARNING: unknown argument $arg")
             }
@@ -89,6 +92,7 @@ object Args {
             modes.addAll(listOf(Mode.SIMPLE, Mode.VSYNC_EMULATION))
         }
         val defaultWarmupCount = if (modes.contains(Mode.REAL)) 0 else 100
+        val defaultSwap = modes.contains(Mode.REAL) || modes.contains(Mode.VSYNC_EMULATION)
 
         return Config(
             modes = modes,
@@ -105,7 +109,8 @@ object Args {
             reportAtTheEnd = reportAtTheEnd,
             listBenchmarks = listBenchmarks,
             startupFrameCount = startupFrameCount ?: 30,
-            startupLongestFramesCount = startupLongestFramesCount ?: 3
+            startupLongestFramesCount = startupLongestFramesCount ?: 3,
+            swap = swap ?: defaultSwap
         )
     }
 }
@@ -127,6 +132,9 @@ object Args {
  * @property emptyScreenDelay Delay in milliseconds between warmup and benchmark.
  * @property reportAtTheEnd Flag indicating whether we should report results at the end of all benchmarks.
  * @property listBenchmarks Flag indicating whether we should print available benchmarks and exit.
+ * @property startupFrameCount Number of initial frames to measure for startup benchmark.
+ * @property startupLongestFramesCount Number of slowest frames to record for startup benchmark.
+ * @property swap Flag indicating whether frame buffer swap should be performed during rendering.
  */
 data class Config(
     val modes: Set<Mode> = emptySet(),
@@ -143,7 +151,8 @@ data class Config(
     val reportAtTheEnd: Boolean = false,
     val listBenchmarks: Boolean = false,
     val startupFrameCount: Int = 30,
-    val startupLongestFramesCount: Int = 3
+    val startupLongestFramesCount: Int = 3,
+    val swap: Boolean = false
 ) {
     /**
      * Checks if a specific mode is enabled based on the configuration.
@@ -213,6 +222,9 @@ data class Config(
 
         val startupLongestFramesCount: Int
             get() = global.startupLongestFramesCount
+
+        val swap: Boolean
+            get() = global.swap
 
         fun setGlobal(global: Config) {
             this.global = global

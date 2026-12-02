@@ -225,6 +225,7 @@ function buildKotlinArgs(rawArgs = [], options = {}) {
     let hasWarmup = false;
     let hasSaveStats = false;
     let hasBenchmarksArg = false;
+    let hasSwap = false;
 
     for (const arg of rawArgs) {
         if (typeof arg !== 'string') continue;
@@ -243,6 +244,9 @@ function buildKotlinArgs(rawArgs = [], options = {}) {
         } else if (clean.startsWith('saveStatsToJSON=')) {
             hasSaveStats = true;
             kotlinArgs.push(clean);
+        } else if (clean.startsWith('swap=')) {
+            hasSwap = true;
+            kotlinArgs.push(clean);
         } else if (clean.startsWith('benchmarks=') || clean.startsWith('benchmark=')) {
             if (!options.benchmarkArg && (!options.benchmarkNames || options.benchmarkNames.length === 0)) {
                 hasBenchmarksArg = true;
@@ -256,6 +260,7 @@ function buildKotlinArgs(rawArgs = [], options = {}) {
     if (!hasFrameCount) kotlinArgs.push(`frameCount=${iterations}`);
     if (!hasWarmup) kotlinArgs.push(`warmupCount=${warmup}`);
     if (!hasSaveStats) kotlinArgs.push('saveStatsToJSON=true');
+    if (options.swap !== undefined && !hasSwap) kotlinArgs.push(`swap=${options.swap}`);
     if (options.benchmarkArg) {
         kotlinArgs.push(`benchmarks=${options.benchmarkArg}`);
     } else if (!hasBenchmarksArg && Array.isArray(options.benchmarkNames) && options.benchmarkNames.length > 0) {

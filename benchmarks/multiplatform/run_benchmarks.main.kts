@@ -14,8 +14,14 @@ enum class Platform(val platformName: String) {
         fun fromString(name: String): Platform =
             entries.find {
                 it.platformName.equals(name, ignoreCase = true) ||
-                    (it == WASM_SDL_WASMTIME && (name.equals("wasmtime", ignoreCase = true) || name.equals("wasm-sdl-wasmtime", ignoreCase = true) || name.equals("wasm_sdl_wasmtime", ignoreCase = true)))
-            } ?: throw IllegalArgumentException("Unsupported platform: $name. Supported: ${entries.joinToString { it.platformName }}")
+                    (it == WASM_SDL_WASMTIME && (
+                        name.equals("wasmtime", ignoreCase = true) ||
+                        name.equals("wasm-sdl-wasmtime", ignoreCase = true) ||
+                        name.equals("wasm_sdl_wasmtime", ignoreCase = true) ||
+                        name.equals("wasmtime-wasm-sdl", ignoreCase = true) ||
+                        name.equals("wasmtime_wasm_sdl", ignoreCase = true)
+                    ))
+            } ?: throw IllegalArgumentException("Unsupported platform: $name. Supported: ${entries.joinToString { it.platformName }}, wasmtime-wasm-sdl")
     }
 }
 
@@ -154,6 +160,7 @@ fun getCurrentComposeVersion(): String {
 
 fun updateComposeVersion(version: String) {
     val tomlFile = File("gradle/libs.versions.toml")
+    if (!tomlFile.exists()) return
     val content = tomlFile.readText()
     val newContent = content.replace(Regex("""compose-multiplatform\s*=\s*"[^"]+""""), "compose-multiplatform = \"$version\"")
     tomlFile.writeText(newContent)

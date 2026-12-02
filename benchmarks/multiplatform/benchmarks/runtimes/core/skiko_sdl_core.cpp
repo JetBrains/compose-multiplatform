@@ -122,7 +122,13 @@ SkikoSdlWindow::SkikoSdlWindow(int width, int height, const std::string& title)
     }
 #endif
 
-    SDL_GL_SetSwapInterval(0);
+// Configure swap interval: dynamically resolved from SKIKO_SDL_SWAP_INTERVAL if set, defaulting to 0 for unthrottled throughput.
+    int swap_interval = 0;
+    const char* swap_env = std::getenv("SKIKO_SDL_SWAP_INTERVAL");
+    if (swap_env != nullptr) {
+        swap_interval = std::atoi(swap_env);
+    }
+    SDL_GL_SetSwapInterval(swap_interval);
     glGenFramebuffers(1, &impl_->read_framebuffer);
 }
 
