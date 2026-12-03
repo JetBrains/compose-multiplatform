@@ -51,7 +51,7 @@ internal actual fun getSystemEnvironment(): ResourceEnvironment {
     )
 }
 
-private fun getSystemResourceLocales(): List<ResourceLocale> =
+internal fun getSystemResourceLocales(): List<ResourceLocale> =
     window.navigator.languages.toList().ifEmpty { listOf(window.navigator.language.toJsString()) }.map { tag ->
         val locale = Intl.Locale(tag)
         ResourceLocale(

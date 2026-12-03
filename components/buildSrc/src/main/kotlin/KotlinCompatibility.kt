@@ -43,6 +43,12 @@ fun Project.configureKotlinCompatibility() {
                     api("org.jetbrains.kotlin:kotlin-stdlib:$currentVersion")
                 }
             }
+            // Test libraries must match the compiler's ABI as well.
+            compilations.matching { it.name == "test" }.configureEach {
+                defaultSourceSet.dependencies {
+                    implementation("org.jetbrains.kotlin:kotlin-test:$currentVersion")
+                }
+            }
         }
     }
 }
