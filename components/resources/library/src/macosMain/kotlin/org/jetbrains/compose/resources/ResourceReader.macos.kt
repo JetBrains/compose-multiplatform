@@ -66,7 +66,8 @@ internal object DefaultMacOsResourceReader : ResourceReader {
         // "drawable/background.jpg"
         // In the future when resources are bundled when running macOS executable binary this
         // workaround is no longer needed.
-        require(path.startsWith("composeResources/")) { "Invalid path: $path" }
+        // Plain relative paths (for example, test resources) have no package prefix to remove.
+        if (!path.startsWith("composeResources/")) return path
         return path
             .substringAfter("composeResources/") // remove "composeResources/" part
             .substringAfter("/") // remove PACKAGE path
