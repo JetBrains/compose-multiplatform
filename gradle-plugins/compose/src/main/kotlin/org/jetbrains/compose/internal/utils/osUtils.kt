@@ -126,6 +126,10 @@ internal object MacUtils {
         File("/usr/bin/open").checkExistingFile()
     }
 
+    val pkgutil: File by lazy {
+        File("/usr/sbin/pkgutil").checkExistingFile()
+    }
+
 }
 
 internal object UnixUtils {

@@ -409,7 +409,6 @@ abstract class AbstractJPackageTask @Inject constructor(
             // Args that can only be used when creating an app image or an installer w/o --app-image parameter
             cliArg("--input", libsDir)
             cliArg("--runtime-image", runtimeImage)
-            cliArg("--resource-dir", jpackageResources)
 
             javaOption("-D$APP_RESOURCES_DIR=${appDir(packagedResourcesDir.ioFile.name)}")
 
@@ -505,6 +504,8 @@ abstract class AbstractJPackageTask @Inject constructor(
 
         cliArg("--name", packageName)
         cliArg("--icon", iconFile)
+        // Needed in both steps: the app image uses e.g. Info.plist, the installer uses e.g. product-def.plist
+        cliArg("--resource-dir", jpackageResources)
         cliArg("--description", packageDescription)
         cliArg("--copyright", packageCopyright)
         cliArg("--app-version", packageVersion)

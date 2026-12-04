@@ -502,6 +502,12 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         }
     }
 
+    private fun macOptionsProject(appStore: Boolean) = testProject("application/macOptions").apply {
+        file("build.gradle").modify {
+            it.replace("%APP_STORE%", appStore.toString())
+        }
+    }
+
     @Test
     fun testMacOptions() {
         fun String.normalized(): String =
@@ -512,7 +518,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
 
         Assumptions.assumeTrue(currentOS == OS.MacOS)
 
-        with(testProject("application/macOptions")) {
+        with(macOptionsProject(appStore = false)) {
             gradle(":runDistributable").checks {
                 check.taskSuccessful(":runDistributable")
                 check.logContains("Hello, from Mac OS!")
@@ -524,6 +530,29 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 assertEquals(expectedInfoPlistNormalized, actualInfoPlistNormalized)
             }
             checkMacAppSignatureIsValid(release = false)
+        }
+    }
+
+    @Test
+    fun testMacAppStorePkgUsesMinimumSystemVersion() {
+        Assumptions.assumeTrue(currentOS == OS.MacOS)
+
+        with(macOptionsProject(appStore = true)) {
+            gradle(":packagePkg").checks {
+                check.taskSuccessful(":packagePkg")
+                val pkgFile = testWorkDir.resolve("build/compose/binaries/main/pkg/TestPackage-1.0.0.pkg").checkExists()
+                val expandedDir = testWorkDir.resolve("build/expanded-pkg")
+                runProcess(MacUtils.pkgutil, listOf("--expand", pkgFile.absolutePath, expandedDir.absolutePath))
+                // The minimum OS version in the product definition must match LSMinimumSystemVersion,
+                // otherwise App Store Connect rejects the package
+                val distribution = expandedDir.resolve("Distribution").checkExists().readText()
+                val osVersions = Regex("<os-version\\s[^>]*>").findAll(distribution).map { it.value }.toList()
+                assertEquals(
+                    listOf("""<os-version min="12.0"/>"""),
+                    osVersions,
+                    "Unexpected OS versions in the product definition:\n$distribution"
+                )
+            }
         }
     }
 
