@@ -206,7 +206,7 @@ open class AttrsScopeBuilder<TElement : Element>(
     }
 
     /**
-     * [prop] allows setting values of element's properties which can't be set by ussing [attr].
+     * [prop] allows setting values of element's properties which can't be set by using [attr].
      * [update] is a lambda with two parameters: `element` and `value`. `element` is a reference to a native element.
      * Some examples of properties that can set using [prop]: `value`, `checked`, `innerText`.
      *
