@@ -16,6 +16,7 @@ import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 import org.gradle.api.plugins.ExtensionAware
 import org.jetbrains.compose.desktop.DesktopExtension
 import org.jetbrains.compose.desktop.application.internal.configureDesktop
+import org.jetbrains.compose.desktop.application.internal.configureHotReload
 import org.jetbrains.compose.desktop.preview.internal.initializePreview
 import org.jetbrains.compose.experimental.internal.configureExperimentalTargetsFlagsCheck
 import org.jetbrains.compose.internal.KOTLIN_MPP_PLUGIN_ID
@@ -70,6 +71,11 @@ abstract class ComposePlugin : Plugin<Project> {
                 project.configureExperimentalTargetsFlagsCheck(mppExt)
             }
         }
+
+        // Apply the Compose Hot Reload plugin eagerly, i.e. during evaluation:
+        // for projects with the Android Gradle plugin it registers an additional
+        // build type, which must happen before AGP locks its DSL in `afterEvaluate`.
+        project.configureHotReload()
     }
 
     @Suppress("DEPRECATION")
