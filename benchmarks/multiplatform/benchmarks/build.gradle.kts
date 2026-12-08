@@ -182,7 +182,9 @@ gradle.taskGraph.whenReady {
             .mapIndexed { index, arg -> "arg$index=$arg" }
             .joinToString("&")
 
-        devServerProperty = devServerProperty.get().copy(
+        val devServer = devServerProperty.get()
+        devServerProperty = devServer.copy(
+            port = 8080,
             open = "http://localhost:8080?$args"
         )
     }
@@ -205,6 +207,20 @@ gradle.taskGraph.whenReady {
     }
 }
 
+
+tasks.register("writeDesktopClasspath") {
+    dependsOn("desktopJar")
+    val outputFile = layout.buildDirectory.file("desktopClasspath.txt")
+    val runtimeClasspath = configurations.named("desktopRuntimeClasspath")
+    inputs.files(runtimeClasspath)
+    outputs.file(outputFile)
+    doLast {
+        val jarTask = tasks.named<Jar>("desktopJar").get()
+        val cp = (listOf(jarTask.archiveFile.get().asFile) + runtimeClasspath.get().files)
+            .joinToString(File.pathSeparator) { it.absolutePath }
+        outputFile.get().asFile.writeText(cp)
+    }
+}
 
 tasks.register("buildD8Distribution", Zip::class.java) {
     dependsOn("wasmJsProductionExecutableCompileSync")

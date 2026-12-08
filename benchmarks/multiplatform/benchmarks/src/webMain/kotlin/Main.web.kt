@@ -46,7 +46,7 @@ fun mainBrowser() = MainScope().launch {
                 return@launch
             }
 
-            runBenchmarks()
+            runBenchmarks(benchmarks = getBenchmarks())
             println("Completed!")
             if (BenchmarksSaveServerClient.isServerAlive()) {
                 GlobalScope.launch {

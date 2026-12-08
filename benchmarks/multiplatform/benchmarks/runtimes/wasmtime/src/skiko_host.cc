@@ -169,6 +169,7 @@ bool SkikoHost::CreateOffscreenContext(
 
     glViewport(0, 0, width, height);
     current_ = item.get();
+    current_gl_ = item->gl_interface.get();
     contexts_.push_back(std::move(item));
     return true;
 }
@@ -286,6 +287,7 @@ int SkikoHost::CreateCanvasContext(
             glBindVertexArray(item->default_vao);
             glViewport(0, 0, width, height);
             current_ = item.get();
+            current_gl_ = item->gl_interface.get();
             contexts_[index] = std::move(item);
             return static_cast<int>(index + 1);
         }
@@ -311,6 +313,7 @@ bool SkikoHost::DeleteContext(int context_id) {
         CGLDestroyContext(item->context);
         if (current_ == item.get()) {
             current_ = nullptr;
+            current_gl_ = nullptr;
             CGLSetCurrentContext(nullptr);
         }
         item.reset();
@@ -334,6 +337,7 @@ bool SkikoHost::MakeContextCurrent(int context_id, std::string& error) {
         return false;
     }
     current_ = item;
+    current_gl_ = item->gl_interface.get();
     glBindFramebuffer(GL_FRAMEBUFFER, item->framebuffer);
     glBindVertexArray(item->default_vao);
     glViewport(0, 0, item->width, item->height);
@@ -360,15 +364,12 @@ int SkikoHost::CurrentContextId() const {
     return 0;
 }
 
-const GrGLInterface* SkikoHost::CurrentGL() const {
-    return current_ == nullptr ? nullptr : current_->gl_interface.get();
-}
-
 bool SkikoHost::AttachRuntime(
     wasmtime_context_t* context,
     const wasmtime_instance_t& instance,
     std::string& error
 ) {
+    context_ = context;
     wasmtime_extern_t item;
     if (!wasmtime_instance_export_get(
             context,
@@ -395,7 +396,18 @@ bool SkikoHost::AttachRuntime(
     }
     malloc_ = item.of.func;
     has_malloc_ = true;
+    RefreshMemory(context);
     return true;
+}
+
+void SkikoHost::RefreshMemory(wasmtime_context_t* context) {
+    if (context != nullptr) {
+        context_ = context;
+    }
+    if (has_memory_ && context_ != nullptr) {
+        memory_base_ = wasmtime_memory_data(context_, &memory_);
+        memory_size_ = wasmtime_memory_data_size(context_, &memory_);
+    }
 }
 
 GLuint SkikoHost::ResolveFramebuffer(GLuint framebuffer) const {
@@ -438,7 +450,8 @@ void SkikoHost::FlushContexts() {
 }
 
 void SkikoHost::RecordGLCall(const char* name, GLuint object) {
-    if (current_ == nullptr) return;
+    static const bool diagnostics = std::getenv("SKIKO_WASMTIME_GL_DIAGNOSTICS") != nullptr;
+    if (!diagnostics || current_ == nullptr) return;
     ++current_->gl_calls;
     if (std::strcmp(name, "glClear") == 0) ++current_->clears;
     if (std::strncmp(name, "glDrawArrays", 12) == 0) {
@@ -453,10 +466,7 @@ void SkikoHost::RecordGLCall(const char* name, GLuint object) {
     }
     if (std::strcmp(name, "glLinkProgram") == 0) ++current_->program_links;
 
-    // Error polling is intentionally opt-in because glGetError consumes state.
-    const bool diagnostics =
-        std::getenv("SKIKO_WASMTIME_GL_DIAGNOSTICS") != nullptr;
-    if (current_->first_error == 0 && diagnostics) {
+    if (current_->first_error == 0) {
         const GrGLenum error = current_->gl_interface->fFunctions.fGetError();
         if (error != 0) {
             current_->first_error = error;
@@ -467,7 +477,7 @@ void SkikoHost::RecordGLCall(const char* name, GLuint object) {
     constexpr GrGLenum kCompileStatus = 0x8B81;
     constexpr GrGLenum kLinkStatus = 0x8B82;
     constexpr GrGLenum kInfoLogLength = 0x8B84;
-    if (diagnostics && object != 0 &&
+    if (object != 0 &&
         (std::strcmp(name, "glCompileShader") == 0 ||
          std::strcmp(name, "glLinkProgram") == 0)) {
         GrGLint status = 0;
@@ -531,8 +541,9 @@ uint32_t SkikoHost::WasmAllocate(
 
     wasmtime_val_raw_t slot{};
     slot.i32 = static_cast<int32_t>(size);
+    wasmtime_context_t* context = wasmtime_caller_context(caller);
     wasmtime_error_t* error = wasmtime_func_call_unchecked(
-        wasmtime_caller_context(caller),
+        context,
         &malloc_,
         &slot,
         1,
@@ -550,6 +561,7 @@ uint32_t SkikoHost::WasmAllocate(
     if (*trap != nullptr) {
         return 0;
     }
+    const_cast<SkikoHost*>(this)->RefreshMemory(context);
     return static_cast<uint32_t>(slot.i32);
 }
 

@@ -114,7 +114,7 @@ wasm_trap_t* SetJmp(
 }
 
 wasm_trap_t* HostResizeMemory(
-    void*,
+    void* env,
     wasmtime_caller_t* caller,
     wasmtime_val_raw_t* slots,
     size_t
@@ -163,6 +163,9 @@ wasm_trap_t* HostResizeMemory(
         return nullptr;
     }
 
+    if (env != nullptr) {
+        static_cast<SkikoHost*>(env)->RefreshMemory(context);
+    }
     slots[0].i32 = 1;
     return nullptr;
 }
@@ -773,7 +776,6 @@ int main(int argc, char** argv) {
                 const auto now = std::chrono::steady_clock::now();
                 application.RunExpiredTimers(now);
                 application.DrainReadyCallbacks();
-                wasmtime_context_gc(context);
 
                 if (now >= next_frame) {
                     const double timestamp = std::chrono::duration<double, std::milli>(now - start).count();
@@ -794,7 +796,6 @@ int main(int argc, char** argv) {
                     }
                     application.RunExpiredTimers(now);
                     application.DrainReadyCallbacks();
-                    wasmtime_context_gc(context);
 
                     if (window.IsOpen() && callback_count > 0) {
                         host.FlushContexts();
@@ -817,10 +818,12 @@ int main(int argc, char** argv) {
                     } while (next_frame <= now);
                 }
 
-                const auto wake_deadline = application.NextDeadline(next_frame);
-                const auto current_time = std::chrono::steady_clock::now();
-                if (wake_deadline > current_time) {
-                    std::this_thread::sleep_until(std::min(wake_deadline, current_time + std::chrono::milliseconds(4)));
+                if (!application.HasPendingWork()) {
+                    const auto wake_deadline = application.NextDeadline(next_frame);
+                    const auto current_time = std::chrono::steady_clock::now();
+                    if (wake_deadline > current_time) {
+                        std::this_thread::sleep_until(std::min(wake_deadline, current_time + std::chrono::milliseconds(1)));
+                    }
                 }
             }
         }

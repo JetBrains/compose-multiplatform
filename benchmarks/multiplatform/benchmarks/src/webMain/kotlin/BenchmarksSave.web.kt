@@ -105,9 +105,9 @@ object BenchmarksSaveServerClient {
     }
 
     suspend fun isServerAlive(): Boolean {
-        // waiting for the server to start for 2 seconds
-        val TIMEOUT = 2000
-        val DELTA = 100L
+        // waiting for the server to start for 15 seconds
+        val TIMEOUT = 15000
+        val DELTA = 200L
         var delayed = 0L
         while (delayed < TIMEOUT) {
             try {

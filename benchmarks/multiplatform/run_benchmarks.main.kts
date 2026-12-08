@@ -14,6 +14,10 @@ enum class Platform(val platformName: String) {
         fun fromString(name: String): Platform =
             entries.find {
                 it.platformName.equals(name, ignoreCase = true) ||
+                    (it == WEB && (
+                        name.equals("wasm-web", ignoreCase = true) ||
+                        name.equals("wasm_web", ignoreCase = true)
+                    )) ||
                     (it == WASM_SDL_WASMTIME && (
                         name.equals("wasmtime", ignoreCase = true) ||
                         name.equals("wasm-sdl-wasmtime", ignoreCase = true) ||
@@ -21,7 +25,7 @@ enum class Platform(val platformName: String) {
                         name.equals("wasmtime-wasm-sdl", ignoreCase = true) ||
                         name.equals("wasmtime_wasm_sdl", ignoreCase = true)
                     ))
-            } ?: throw IllegalArgumentException("Unsupported platform: $name. Supported: ${entries.joinToString { it.platformName }}, wasmtime-wasm-sdl")
+            } ?: throw IllegalArgumentException("Unsupported platform: $name. Supported: ${entries.joinToString { it.platformName }}, wasmtime-wasm-sdl, wasm-web")
     }
 }
 
@@ -113,27 +117,23 @@ fun collectResults(
     val reportFiles = resultsDir.listFiles { f -> f.extension == "json" } ?: return
     if (reportFiles.isEmpty()) return
 
-    val archiveDirName = if (platform == Platform.WASM_SDL || platform == Platform.WASM_SDL_WASMTIME) {
-        val frameCount = extraArgs["frameCount"]
-        val warmupCount = extraArgs["warmupCount"]
-        val forwardedConfig = extraArgs.filterKeys { it !in setOf("benchmarks", "frameCount", "warmupCount") }.toSortedMap()
-        val isDefaultRun = benchmarkName == null &&
-            (frameCount == null || frameCount == "1000") &&
-            (warmupCount == null || warmupCount == "100") &&
-            forwardedConfig.isEmpty()
+    val frameCount = extraArgs["frameCount"]
+    val warmupCount = extraArgs["warmupCount"]
+    val forwardedConfig = extraArgs.filterKeys { it !in setOf("benchmarks", "frameCount", "warmupCount") }.toSortedMap()
+    val isDefaultRun = benchmarkName == null &&
+        (frameCount == null || frameCount == "1000") &&
+        (warmupCount == null || warmupCount == "100") &&
+        forwardedConfig.isEmpty()
 
-        if (isDefaultRun) {
-            "${version}_run${runIndex}"
-        } else {
-            val benchTag = (benchmarkName ?: "all").replace(",", "_")
-            val condTag = "${frameCount ?: "1000"}x${warmupCount ?: "100"}"
-            val configTag = forwardedConfig.entries.joinToString("_") { (key, value) ->
-                "${key}-${value}".replace(Regex("[^A-Za-z0-9.-]"), "_")
-            }.takeIf { it.isNotEmpty() }?.let { "_${it}" } ?: ""
-            "${version}_${benchTag}_${condTag}${configTag}_run${runIndex}"
-        }
-    } else {
+    val archiveDirName = if (isDefaultRun) {
         "${version}_run${runIndex}"
+    } else {
+        val benchTag = (benchmarkName ?: "all").replace(",", "_")
+        val condTag = "${frameCount ?: "1000"}x${warmupCount ?: "100"}"
+        val configTag = forwardedConfig.entries.joinToString("_") { (key, value) ->
+            "${key}-${value}".replace(Regex("[^A-Za-z0-9.-]"), "_")
+        }.takeIf { it.isNotEmpty() }?.let { "_${it}" } ?: ""
+        "${version}_${benchTag}_${condTag}${configTag}_run${runIndex}"
     }
 
     val archiveDir = File("benchmarks/build/benchmarks/archive/${platform.platformName}/$archiveDirName")
@@ -238,10 +238,20 @@ fun executeBenchmarks(
         if (extraArgs.containsKey("saveStatsToJSON")) serverRunArgs.add("saveStatsToJSON=${extraArgs["saveStatsToJSON"]}")
         if (extraArgs.containsKey("saveStatsToCSV")) serverRunArgs.add("saveStatsToCSV=${extraArgs["saveStatsToCSV"]}")
 
+        val classpathFile = File("benchmarks/build/desktopClasspath.txt")
+        if (!classpathFile.exists()) {
+            println("Building desktop classpath for benchmark server...")
+            ProcessBuilder("./gradlew", ":benchmarks:writeDesktopClasspath").inheritIO().start().waitFor()
+        }
+
+        val javaBin = System.getProperty("java.home") + "/bin/java"
         val processBuilder = ProcessBuilder(
-            "./gradlew", ":benchmarks:run",
-            "-PrunArguments=${serverRunArgs.joinToString(" ")}"
-        ).redirectErrorStream(true)
+            javaBin,
+            "-cp",
+            "@${classpathFile.absolutePath}",
+            "Main_desktopKt",
+            *serverRunArgs.toTypedArray()
+        ).directory(File("benchmarks")).redirectErrorStream(true)
         val serverProcess = processBuilder.start()
         
         val serverOutput = serverProcess.inputStream.bufferedReader()
@@ -265,8 +275,31 @@ fun executeBenchmarks(
         }
         monitorThread.start()
         
-        // Wait a bit for server to start
-        Thread.sleep(5000)
+        // Wait for server to start and respond on port 8090
+        val serverReadyTimeout = 30000L
+        val pollStart = System.currentTimeMillis()
+        var serverReady = false
+        while (System.currentTimeMillis() - pollStart < serverReadyTimeout) {
+            try {
+                val conn = (java.net.URI("http://localhost:8090/").toURL().openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 500
+                    readTimeout = 500
+                }
+                if (conn.responseCode == 200) {
+                    serverReady = true
+                    conn.disconnect()
+                    break
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+                Thread.sleep(500)
+            }
+        }
+        if (serverReady) {
+            println("Benchmark server is ready and accepting requests.")
+        } else {
+            println("Warning: Benchmark server did not respond within timeout, proceeding anyway...")
+        }
         
         try {
             executeBenchmarksWithPlatform(version, platform, task, runArgs, versionedExecutable, defaultExecutable, separateProcess,
@@ -406,6 +439,37 @@ fun executeBenchmarksOnce(
 
         val exitCode = if (platform == Platform.WEB) {
             println("Waiting for benchmarks to complete (timeout 5m)...")
+
+            // Background thread to check when webpack is up on 8080 and ensure browser opens
+            val browserOpener = Thread {
+                val webpackTimeout = 60000L
+                val start = System.currentTimeMillis()
+                while (System.currentTimeMillis() - start < webpackTimeout && serverStopped?.get() != true) {
+                    try {
+                        val conn = (java.net.URI("http://localhost:8080/").toURL().openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 500
+                            readTimeout = 500
+                        }
+                        if (conn.responseCode == 200) {
+                            conn.disconnect()
+                            println("Webpack dev server is ready on port 8080. Opening browser...")
+                            val args = runArgs.mapIndexed { index, arg -> "arg$index=$arg" }.joinToString("&")
+                            val url = "http://localhost:8080/?$args"
+                            try {
+                                ProcessBuilder("open", url).start()
+                            } catch (_: Exception) {
+                                // Ignore if 'open' is not available
+                            }
+                            break
+                        }
+                        conn.disconnect()
+                    } catch (_: Exception) {
+                        Thread.sleep(500)
+                    }
+                }
+            }
+            browserOpener.start()
+
             // Try to find if results were already saved
             val startTime = System.currentTimeMillis()
             val timeout = 5 * 60 * 1000L

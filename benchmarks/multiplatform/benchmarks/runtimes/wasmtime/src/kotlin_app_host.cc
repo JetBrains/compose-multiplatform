@@ -13,6 +13,18 @@
 #include <random>
 #include <stdexcept>
 #include <utility>
+#include <vector>
+
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <unistd.h>
+#include <malloc.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include <wasmtime/anyref.h>
 #include <wasmtime/arrayref.h>
@@ -49,6 +61,56 @@ void Check(wasmtime_error_t* error, const std::string& operation) {
     if (error != nullptr) {
         throw std::runtime_error(operation + ": " + ErrorMessage(error));
     }
+}
+
+double GetProcessTotalMemoryBytes() {
+#if defined(__APPLE__)
+    task_vm_info_data_t vm_info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm_info, &count) == KERN_SUCCESS) {
+        return static_cast<double>(vm_info.phys_footprint > 0 ? vm_info.phys_footprint : vm_info.resident_size);
+    }
+    mach_task_basic_info info;
+    count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS) {
+        return static_cast<double>(info.resident_size);
+    }
+#elif defined(__linux__)
+    long rss_pages = 0;
+    std::ifstream statm("/proc/self/statm");
+    if (statm >> rss_pages >> rss_pages) {
+        long page_size = sysconf(_SC_PAGESIZE);
+        return static_cast<double>(rss_pages * page_size);
+    }
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        return static_cast<double>(usage.ru_maxrss * 1024);
+    }
+#else
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        return static_cast<double>(usage.ru_maxrss * 1024);
+    }
+#endif
+    return 0.0;
+}
+
+double GetHeapUsedBytes() {
+#if defined(__APPLE__)
+    malloc_statistics_t stats;
+    malloc_zone_statistics(nullptr, &stats);
+    if (stats.size_in_use > 0) {
+        return static_cast<double>(stats.size_in_use);
+    }
+#elif defined(__linux__)
+#if defined(__GLIBC__)
+    struct mallinfo2 mi = mallinfo2();
+    if (mi.uordblks > 0) {
+        return static_cast<double>(mi.uordblks);
+    }
+#endif
+#endif
+    return GetProcessTotalMemoryBytes();
 }
 
 enum class ObjectKind {
@@ -1070,18 +1132,22 @@ wasm_trap_t* KotlinAppHost::CallHost(
         if (!wasmtime_anyref_as_array(context_, &args[0].of.anyref, &array)) {
             return SkikoHost::Trap("fromCharCodeArray expected an array");
         }
+        uint32_t start_idx = static_cast<uint32_t>(args[1].of.i32);
+        uint32_t end_idx = static_cast<uint32_t>(args[2].of.i32);
         std::u16string value;
-        for (uint32_t index = static_cast<uint32_t>(args[1].of.i32);
-             index < static_cast<uint32_t>(args[2].of.i32); ++index) {
-            wasmtime_val_t element;
-            if (wasmtime_error_t* error =
-                    wasmtime_arrayref_get(context_, &array, index, &element)) {
-                wasmtime_arrayref_unroot(&array);
-                throw std::runtime_error(
-                    "Reading UTF-16 character array: " + ErrorMessage(error));
+        if (end_idx > start_idx) {
+            value.reserve(end_idx - start_idx);
+            for (uint32_t index = start_idx; index < end_idx; ++index) {
+                wasmtime_val_t element;
+                if (wasmtime_error_t* error =
+                        wasmtime_arrayref_get(context_, &array, index, &element)) {
+                    wasmtime_arrayref_unroot(&array);
+                    throw std::runtime_error(
+                        "Reading UTF-16 character array: " + ErrorMessage(error));
+                }
+                value.push_back(static_cast<char16_t>(element.of.i32));
+                wasmtime_val_unroot(&element);
             }
-            value.push_back(static_cast<char16_t>(element.of.i32));
-            wasmtime_val_unroot(&element);
         }
         wasmtime_arrayref_unroot(&array);
         SetExternResult(&results[0], HostValue::U16String(std::move(value)));
@@ -2163,6 +2229,30 @@ wasm_trap_t* KotlinAppHost::CallHost(
         std::exit(nargs > 0 && args[0].kind == WASMTIME_I32 ? args[0].of.i32 : 0);
     } else if (name == "org.w3c.dom.close_$external_fun") {
         should_exit_ = true;
+    } else if (name.find("heapUsed") != std::string::npos ||
+               name.find("usedJSHeapSize") != std::string::npos ||
+               name.find("getJsHeapUsed") != std::string::npos) {
+        if (nresults > 0) {
+            results[0].kind = WASMTIME_F64;
+            results[0].of.f64 = GetHeapUsedBytes();
+        }
+    } else if (name.find("process.memoryUsage().rss") != std::string::npos ||
+               name.find("totalJSHeapSize") != std::string::npos ||
+               name.find("getJsProcessTotal") != std::string::npos ||
+               (name.find("memoryUsage") != std::string::npos && name.find("rss") != std::string::npos)) {
+        if (nresults > 0) {
+            results[0].kind = WASMTIME_F64;
+            results[0].of.f64 = GetProcessTotalMemoryBytes();
+        }
+    } else if (name.find("performJsGc") != std::string::npos ||
+               name.find("Manual GC is not available") != std::string::npos ||
+               (name.find("typeof gc") != std::string::npos && name.find("globalThis.gc") != std::string::npos)) {
+        if (context_ != nullptr) {
+            wasmtime_context_gc(context_);
+        }
+        if (nresults > 0) {
+            object_result(ObjectKind::Generic);
+        }
     } else if (name == "org.jetbrains.skiko.wasm.patchWebGlContext" ||
                name == "org.w3c.dom.addEventListener_$external_fun" ||
                name == "org.w3c.dom.removeEventListener_$external_fun" ||

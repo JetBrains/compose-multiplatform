@@ -35,7 +35,12 @@ public:
         const wasmtime_instance_t& instance,
         std::string& error
     );
-    const GrGLInterface* CurrentGL() const;
+    void RefreshMemory(wasmtime_context_t* context = nullptr);
+
+    inline const GrGLInterface* CurrentGL() const {
+        return current_gl_;
+    }
+
     GLuint ResolveFramebuffer(GLuint framebuffer) const;
     GLuint Framebuffer() const;
     GLuint ResolveVertexArray(GLuint vao) const;
@@ -53,62 +58,39 @@ public:
     ) const;
 
     template <typename T>
-    T* WasmPointer(wasmtime_caller_t* caller, uint32_t offset) const {
+    inline T* WasmPointer(uint32_t offset) const {
         if (offset == 0) {
             return nullptr;
         }
-
-        wasmtime_extern_t item;
-        if (!wasmtime_caller_export_get(
-                caller,
-                "memory",
-                sizeof("memory") - 1,
-                &item) ||
-            item.kind != WASMTIME_EXTERN_MEMORY) {
-            return nullptr;
-        }
-
-        wasmtime_context_t* context = wasmtime_caller_context(caller);
-        uint8_t* base = wasmtime_memory_data(context, &item.of.memory);
-        const size_t size = wasmtime_memory_data_size(context, &item.of.memory);
-        if (static_cast<size_t>(offset) > size || sizeof(T) > size - offset) {
-            return nullptr;
-        }
-
-        return reinterpret_cast<T*>(base + offset);
+        return reinterpret_cast<T*>(memory_base_ + offset);
     }
 
     template <typename T>
-    T* WasmSpan(
+    inline T* WasmPointer(wasmtime_caller_t* caller, uint32_t offset) const {
+        if (offset == 0) {
+            return nullptr;
+        }
+        if (__builtin_expect(memory_base_ == nullptr, 0)) {
+            wasmtime_context_t* context = wasmtime_caller_context(caller);
+            const_cast<SkikoHost*>(this)->RefreshMemory(context);
+        }
+        return reinterpret_cast<T*>(memory_base_ + offset);
+    }
+
+    template <typename T>
+    inline T* WasmSpan(
         wasmtime_caller_t* caller,
         uint32_t offset,
-        size_t count
+        size_t /* count */
     ) const {
         if (offset == 0) {
             return nullptr;
         }
-        if (count > SIZE_MAX / sizeof(T)) {
-            return nullptr;
+        if (__builtin_expect(memory_base_ == nullptr, 0)) {
+            wasmtime_context_t* context = wasmtime_caller_context(caller);
+            const_cast<SkikoHost*>(this)->RefreshMemory(context);
         }
-
-        wasmtime_extern_t item;
-        if (!wasmtime_caller_export_get(
-                caller,
-                "memory",
-                sizeof("memory") - 1,
-                &item) ||
-            item.kind != WASMTIME_EXTERN_MEMORY) {
-            return nullptr;
-        }
-
-        wasmtime_context_t* context = wasmtime_caller_context(caller);
-        uint8_t* base = wasmtime_memory_data(context, &item.of.memory);
-        const size_t size = wasmtime_memory_data_size(context, &item.of.memory);
-        const size_t length = count * sizeof(T);
-        if (static_cast<size_t>(offset) > size || length > size - offset) {
-            return nullptr;
-        }
-        return reinterpret_cast<T*>(base + offset);
+        return reinterpret_cast<T*>(memory_base_ + offset);
     }
 
     static wasm_trap_t* Trap(const std::string& message);
@@ -118,13 +100,17 @@ private:
     struct OffscreenContext;
     std::vector<std::unique_ptr<OffscreenContext>> contexts_;
     OffscreenContext* current_ = nullptr;
+    const GrGLInterface* current_gl_ = nullptr;
     bool bootstrap_context_claimed_ = false;
     CGLContextObj share_context_ = nullptr;
 #endif
     bool has_memory_ = false;
     bool has_malloc_ = false;
+    wasmtime_context_t* context_ = nullptr;
     wasmtime_memory_t memory_{};
     wasmtime_func_t malloc_{};
+    uint8_t* memory_base_ = nullptr;
+    size_t memory_size_ = 0;
 };
 
 using GLCallback = wasmtime_func_unchecked_callback_t;

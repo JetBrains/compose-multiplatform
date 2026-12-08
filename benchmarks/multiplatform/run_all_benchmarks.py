@@ -3,7 +3,7 @@
 Automated Comprehensive Benchmark Runner & Archiver for Compose Multiplatform.
 
 Orchestrates automated execution across all benchmark platforms and modes:
-- Platforms: desktop, macos, wasm-sdl, wasmtime-wasm-sdl
+- Platforms: desktop, macos, wasm-sdl, wasmtime-wasm-sdl, wasm-web
 - Execution Suites:
     * simple_all / simple_single
     * real_all / real_single
@@ -38,6 +38,14 @@ ALL_BENCHMARKS = [
     "MultipleComponents-NoVectorGraphics",
     "TextLayout",
     "VisualEffects"
+]
+
+SUPPORTED_PLATFORMS = [
+    "desktop",
+    "macos",
+    "wasm-sdl",
+    "wasmtime-wasm-sdl",
+    "wasm-web"
 ]
 
 DEFAULT_SKIKO_ADDON_PATHS = [
@@ -151,6 +159,17 @@ def determine_next_run_dir(target_suite_dir, platform, version, suite_name, conf
         
     return os.path.join(target_suite_dir, folder_name), next_run
 
+def get_archive_dirs(benchmarks_dir, platform):
+    names = [platform]
+    if platform in ("wasmtime-wasm-sdl", "wasm-sdl-wasmtime"):
+        names = ["wasm-sdl-wasmtime", "wasmtime-wasm-sdl"]
+    elif platform in ("wasm-sdl", "wasm_sdl"):
+        names = ["wasm-sdl", "wasm_sdl"]
+    elif platform in ("wasm-web", "wasm_web", "web"):
+        names = ["web", "wasm-web", "wasm_web"]
+    base_arch = os.path.join(benchmarks_dir, "benchmarks", "build", "benchmarks", "archive")
+    return [os.path.join(base_arch, name) for name in names]
+
 def run_suite_for_platform(
     platform,
     suite_name,
@@ -189,6 +208,7 @@ def run_suite_for_platform(
 
     # Prepare directories
     reports_dir = os.path.join(benchmarks_dir, "benchmarks", "build", "benchmarks", "json-reports")
+    arch_dirs = get_archive_dirs(benchmarks_dir, platform)
     target_suite_dir = os.path.join(output_base_dir, platform, suite_name)
     target_run_dir, run_index = determine_next_run_dir(target_suite_dir, platform, compose_version, suite_name, config)
 
@@ -199,13 +219,22 @@ def run_suite_for_platform(
         print("[DRY RUN] Would execute suite and copy JSON results.")
         return True
 
-    # Clean json-reports directory prior to run
-    if os.path.exists(reports_dir):
-        for f in glob.glob(os.path.join(reports_dir, "*.json")):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+    def clean_temporary_outputs():
+        if os.path.exists(reports_dir):
+            for f in glob.glob(os.path.join(reports_dir, "*.json")):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+        for ad in arch_dirs:
+            if os.path.exists(ad):
+                try:
+                    shutil.rmtree(ad)
+                except OSError:
+                    pass
+
+    # Clean prior to run
+    clean_temporary_outputs()
 
     env = dict(os.environ)
     if native_skiko:
@@ -226,11 +255,13 @@ def run_suite_for_platform(
         f"version={compose_version}"
     ] + config["extra_args"]
 
-    collected_json_files = []
+    os.makedirs(target_run_dir, exist_ok=True)
+    copied_count = 0
 
     if config["single"]:
         # Run benchmark by benchmark in separate processes
         for b_name in benchmarks_to_run:
+            clean_temporary_outputs()
             print(f"\n--- [{platform} | {suite_name}] Benchmark: {b_name} ---")
             cmd = [
                 script_path,
@@ -244,19 +275,39 @@ def run_suite_for_platform(
             if res.returncode != 0:
                 print(f"[ERROR] Benchmark '{b_name}' exited with code {res.returncode}")
 
-            # Check if json was generated in json-reports or archive
-            # In run_benchmarks.main.kts, collectResults moves reports to archive dir
-            # Look in archive or json-reports
-            arch_dir = os.path.join(benchmarks_dir, "benchmarks", "build", "benchmarks", "archive", platform)
-            if os.path.exists(arch_dir):
-                # find newly created JSONs
-                for root, _, files in os.walk(arch_dir):
-                    for f in files:
-                        if f.endswith(".json") and b_name in f:
-                            src_f = os.path.join(root, f)
-                            collected_json_files.append((b_name, src_f))
+            # Check if json was generated in archive or json-reports
+            found_file = None
+            for ad in arch_dirs:
+                if os.path.exists(ad):
+                    for root, _, files in os.walk(ad):
+                        for f in files:
+                            if f.endswith(".json") and (f == f"{b_name}.json" or b_name in f):
+                                found_file = os.path.join(root, f)
+                                break
+                        if found_file:
+                            break
+                if found_file:
+                    break
+
+            if not found_file and os.path.exists(reports_dir):
+                for f in os.listdir(reports_dir):
+                    if f.endswith(".json") and (f == f"{b_name}.json" or b_name in f):
+                        found_file = os.path.join(reports_dir, f)
+                        break
+
+            if found_file:
+                dest_filename = f"{b_name}.json"
+                dest_path = os.path.join(target_run_dir, dest_filename)
+                shutil.copy2(found_file, dest_path)
+                print(f"  [SAVED] {dest_filename} -> {dest_path}")
+                copied_count += 1
+            else:
+                print(f"  [WARN] Could not find output JSON report for benchmark '{b_name}'")
+
+            clean_temporary_outputs()
     else:
         # Run all benchmarks together in a single execution
+        clean_temporary_outputs()
         benchmarks_arg = ",".join(benchmarks_to_run)
         cmd = [
             script_path,
@@ -270,62 +321,70 @@ def run_suite_for_platform(
         if res.returncode != 0:
             print(f"[ERROR] Suite '{suite_name}' exited with code {res.returncode}")
 
-        arch_dir = os.path.join(benchmarks_dir, "benchmarks", "build", "benchmarks", "archive", platform)
-        if os.path.exists(arch_dir):
-            for root, _, files in os.walk(arch_dir):
-                for f in files:
-                    if f.endswith(".json"):
-                        src_f = os.path.join(root, f)
-                        b_name = f.replace(".json", "")
-                        collected_json_files.append((b_name, src_f))
+        for ad in arch_dirs:
+            if os.path.exists(ad):
+                for root, _, files in os.walk(ad):
+                    for f in files:
+                        if f.endswith(".json"):
+                            src_f = os.path.join(root, f)
+                            dest_filename = f
+                            dest_path = os.path.join(target_run_dir, dest_filename)
+                            if not os.path.exists(dest_path):
+                                shutil.copy2(src_f, dest_path)
+                                print(f"  [SAVED] {dest_filename} -> {dest_path}")
+                                copied_count += 1
 
-    # Also check json-reports directory if any remained
-    if os.path.exists(reports_dir):
-        for f in os.listdir(reports_dir):
-            if f.endswith(".json"):
-                src_f = os.path.join(reports_dir, f)
-                b_name = f.replace(".json", "")
-                collected_json_files.append((b_name, src_f))
+        if os.path.exists(reports_dir):
+            for f in os.listdir(reports_dir):
+                if f.endswith(".json"):
+                    src_f = os.path.join(reports_dir, f)
+                    dest_filename = f
+                    dest_path = os.path.join(target_run_dir, dest_filename)
+                    if not os.path.exists(dest_path):
+                        shutil.copy2(src_f, dest_path)
+                        print(f"  [SAVED] {dest_filename} -> {dest_path}")
+                        copied_count += 1
 
-    # Copy files to destination
-    os.makedirs(target_run_dir, exist_ok=True)
-    copied_count = 0
-    seen_dest = set()
-
-    for b_name, src_file in collected_json_files:
-        dest_filename = f"{b_name}.json" if not b_name.endswith(".json") else b_name
-        dest_path = os.path.join(target_run_dir, dest_filename)
-        if dest_path not in seen_dest and os.path.isfile(src_file):
-            shutil.copy2(src_file, dest_path)
-            seen_dest.add(dest_path)
-            copied_count += 1
-            print(f"  [SAVED] {dest_filename} -> {dest_path}")
+        clean_temporary_outputs()
 
     print(f"\n[SUMMARY] Saved {copied_count} benchmark reports into '{target_run_dir}'")
     return copied_count > 0
 
 def main():
+    platforms_list_str = ", ".join(SUPPORTED_PLATFORMS)
+    suites_list_str = ", ".join(SUITE_CONFIGS.keys())
+    benchmarks_list_str = ", ".join(ALL_BENCHMARKS)
+
     parser = argparse.ArgumentParser(
         description="Automated Benchmark Suite Runner for Compose Multiplatform",
-        formatter_class=argparse.RawDescriptionHelpFormatter
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"""Available Platforms:
+  {platforms_list_str}
+
+Available Suites:
+  {suites_list_str}
+
+Available Benchmarks:
+  {benchmarks_list_str}
+"""
     )
     parser.add_argument(
         "--platforms",
         type=str,
         default="all",
-        help="Comma-separated platforms: desktop, macos, wasm-sdl, wasmtime-wasm-sdl (default: all)"
+        help=f"Comma-separated platforms: {platforms_list_str} (default: all)"
     )
     parser.add_argument(
         "--suites",
         type=str,
         default="all",
-        help="Comma-separated suites: simple_all, real_all, real_single, startup_all, startup_single, vsync_emulation_all, vsync_emulation_single (default: all)"
+        help=f"Comma-separated suites: {suites_list_str} (default: all)"
     )
     parser.add_argument(
         "--benchmarks",
         type=str,
         default=None,
-        help="Comma-separated list of benchmarks to filter (e.g. LazyList,AnimatedVisibility)"
+        help=f"Comma-separated list of benchmarks to filter (e.g. {ALL_BENCHMARKS[0]},{ALL_BENCHMARKS[1]}). If omitted, all benchmarks are run."
     )
     parser.add_argument(
         "--runs",
@@ -364,15 +423,18 @@ def main():
     native_skiko = args.native_skiko or find_native_skiko()
 
     # Parse platforms
-    valid_platforms = ["desktop", "macos", "wasm-sdl", "wasmtime-wasm-sdl"]
     if args.platforms.strip().lower() == "all":
-        platforms = valid_platforms
+        platforms = list(SUPPORTED_PLATFORMS)
     else:
-        platforms = [p.strip().lower() for p in args.platforms.split(",") if p.strip()]
-        for p in platforms:
-            if p not in valid_platforms:
-                print(f"[ERROR] Invalid platform '{p}'. Supported: {', '.join(valid_platforms)}")
+        raw_platforms = [p.strip().lower() for p in args.platforms.split(",") if p.strip()]
+        platforms = []
+        for p in raw_platforms:
+            if p in ("web", "wasm_web"):
+                p = "wasm-web"
+            if p not in SUPPORTED_PLATFORMS:
+                print(f"[ERROR] Invalid platform '{p}'. Supported: {platforms_list_str}")
                 sys.exit(1)
+            platforms.append(p)
 
     # Parse suites
     valid_suites = list(SUITE_CONFIGS.keys())
@@ -382,7 +444,7 @@ def main():
         suites = [s.strip().lower() for s in args.suites.split(",") if s.strip()]
         for s in suites:
             if s not in valid_suites:
-                print(f"[ERROR] Invalid suite '{s}'. Supported: {', '.join(valid_suites)}")
+                print(f"[ERROR] Invalid suite '{s}'. Supported: {suites_list_str}")
                 sys.exit(1)
 
     benchmark_filter = [b.strip() for b in args.benchmarks.split(",")] if args.benchmarks else None
