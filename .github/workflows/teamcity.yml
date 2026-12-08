@@ -30,9 +30,8 @@ jobs:
       - name: Generate TeamCity configuration
         working-directory: .teamcity/src
         run: |
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/maven.tar.gz" https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.tar.gz
-          tar -xzf "$RUNNER_TEMP/maven.tar.gz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/apache-maven-3.9.11/bin/mvn" --batch-mode org.jetbrains.teamcity:teamcity-configs-maven-plugin:generate
+          # Keep JDOM ahead of the Kotlin compiler's bundled classes.
+          mvn --batch-mode -Daether.system.dependencyVisitor=preOrder org.jetbrains.teamcity:teamcity-configs-maven-plugin:generate
 
       - name: Install Kotlin
         run: |
