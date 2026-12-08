@@ -1,4 +1,4 @@
-/.teamcity/target/
-.teamcity/report.md
-.teamcity/dsl.iml
+/src/target/
+src/report.md
+src/dsl.iml
 android-sdk-*

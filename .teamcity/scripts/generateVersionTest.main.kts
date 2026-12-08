@@ -1,4 +1,4 @@
-@file:Import("../.teamcity/compose/publish/subtasks/scripts/generateVersion.kts")
+@file:Import("../src/compose/publish/subtasks/scripts/generateVersion.kts")
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
