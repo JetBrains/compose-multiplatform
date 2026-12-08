@@ -1,0 +1,43 @@
+name: Check TeamCity configuration
+
+on:
+  pull_request:
+    paths:
+      - '.teamcity/**'
+      - '.github/workflows/teamcity.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - '.teamcity/**'
+      - '.github/workflows/teamcity.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+          cache-dependency-path: '.teamcity/src/pom.xml'
+
+      - name: Generate TeamCity configuration
+        working-directory: .teamcity/src
+        run: |
+          # Keep JDOM ahead of the Kotlin compiler's bundled classes.
+          mvn --batch-mode -Daether.system.dependencyVisitor=preOrder org.jetbrains.teamcity:teamcity-configs-maven-plugin:generate
+
+      - name: Install Kotlin
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/kotlin-compiler.zip" https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+
+      - name: Run Kotlin script tests
+        run: bash .teamcity/scripts/runTests.sh
