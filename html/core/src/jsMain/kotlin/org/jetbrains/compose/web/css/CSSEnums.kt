@@ -36,7 +36,7 @@ interface DisplayStyle: StylePropertyEnum {
         inline val None get() = DisplayStyle("none")
         inline val Contents get() = DisplayStyle("contents")
 
-// TODO(shabunc): This properties behave them iconsistenly in both Chrome and Firefox so I turned the off so far
+// TODO(shabunc): This properties behave them inconsistently in both Chrome and Firefox so I turned the off so far
 //    BlockFlow("block flow")
 //    InlineFlow("inline flow")
 //    InlineFlowRoot("inline flow-root")
