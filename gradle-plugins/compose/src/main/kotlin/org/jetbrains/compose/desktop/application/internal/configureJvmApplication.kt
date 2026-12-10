@@ -170,7 +170,7 @@ private fun JvmApplicationContext.configurePackagingTasks(
                 unpackDefaultResources = commonTasks.unpackDefaultResources
             )
             val aotConfig = buildType.aot
-            if ((targetFormat == TargetFormat.Dmg) && aotConfig.mode.needsTrainingRun) {
+            if (aotConfig.mode.needsTrainingRun) {
                 this.aotConfig.set(aotConfig)
             }
         }
