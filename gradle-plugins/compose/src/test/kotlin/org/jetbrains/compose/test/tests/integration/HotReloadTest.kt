@@ -30,6 +30,19 @@ class HotReloadTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun testHotReloadTasksRegisteredInAndroidProject() {
+        with(testProject("misc/androidAppWithCHR")) {
+            gradle("tasks", "--all").checks {
+                check.logContains("hotRun - ")
+                check.logContains("hotReload - ")
+            }
+            gradle("hotRun", "--dry-run").checks {
+                check.taskSkipped(":hotRun")
+            }
+        }
+    }
+
+    @Test
     fun testDisableHotReload() = with(testProject("application/jvm")) {
         gradleFailure("hotRun", "-P${ComposeProperties.DISABLE_HOT_RELOAD}=true").checks {
             check.logContains("Task 'hotRun' not found")
