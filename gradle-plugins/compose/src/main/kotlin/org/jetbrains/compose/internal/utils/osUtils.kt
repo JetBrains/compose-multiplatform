@@ -130,6 +130,14 @@ internal object MacUtils {
         File("/usr/sbin/pkgutil").checkExistingFile()
     }
 
+    val pkgbuild: File by lazy {
+        File("/usr/bin/pkgbuild").checkExistingFile()
+    }
+
+    val productbuild: File by lazy {
+        File("/usr/bin/productbuild").checkExistingFile()
+    }
+
 }
 
 internal object UnixUtils {
@@ -138,6 +146,15 @@ internal object UnixUtils {
     }
     val dpkgDeb: File by lazy {
         File("/usr/bin/dpkg-deb").checkExistingFile()
+    }
+    val fakeroot: File by lazy {
+        File("/usr/bin/fakeroot").checkExistingFile()
+    }
+    val rpm: File by lazy {
+        File("/usr/bin/rpm").checkExistingFile()
+    }
+    val rpmbuild: File by lazy {
+        File("/usr/bin/rpmbuild").checkExistingFile()
     }
 }
 
