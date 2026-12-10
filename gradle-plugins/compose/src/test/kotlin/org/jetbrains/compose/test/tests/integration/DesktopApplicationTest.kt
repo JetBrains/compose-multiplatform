@@ -894,6 +894,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             }
             checkMacAppSignatureIsValid(release)
             checkMacAppRunsFromDmg(release)
+            checkLinuxAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -975,6 +976,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             }
             checkMacAppSignatureIsValid(release)
             checkMacAppRunsFromDmg(release)
+            checkLinuxAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -1061,6 +1063,52 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         } finally {
             runProcess(tool = MacUtils.hdiutil, args = listOf("detach", mountPoint.absolutePath))
         }
+    }
+
+    /**
+     * Checks that the Linux app runs from the packaged DEB and RPM.
+     *
+     * The packages are extracted rather than installed; like installing, extracting keeps the modification times of the
+     * files in them. The test project is configured with `exitAppOnAotFailure = true`, so this also checks that the
+     * app's class archive can be used when the app is installed from the packages.
+     */
+    private fun TestProject.checkLinuxAppRunsFromPackages(release: Boolean) {
+        if (currentOS != OS.Linux) return
+
+        val binariesDir = file("build/compose/binaries/main${if (release) "-release" else ""}")
+        // Check all the packages before failing, to report all the broken ones
+        val failures = listOf("deb", "rpm").mapNotNull { format ->
+            val packageFile = binariesDir.resolve(format).listFiles { file -> file.extension == format }!!.single()
+            val extractedDir = file("build/extracted-$format").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            if (format == "deb") {
+                runProcess(UnixUtils.dpkgDeb, listOf("-x", packageFile.absolutePath, extractedDir.absolutePath))
+            } else {
+                runProcess(
+                    tool = File("/bin/sh"),
+                    args = listOf(
+                        "-c",
+                        "rpm2archive - < '${packageFile.absolutePath}' | tar -xzf - -C '${extractedDir.absolutePath}'"
+                    )
+                )
+            }
+
+            val launcher = extractedDir.walk().single { file ->
+                file.isFile && (file.parentFile.name == "bin") &&
+                    file.parentFile.resolveSibling("lib/app/${file.name}.cfg").isFile
+            }
+            val result = runProcess(tool = launcher, args = emptyList(), checkExitCodeIsNormal = false)
+            when {
+                result.exitCode != 0 ->
+                    "Running the app from the $format package failed:\n${result.out}\n${result.err}"
+                "Running app to create archive: false" !in result.out ->
+                    "Unexpected output when running the app from the $format package:\n${result.out}"
+                else -> null
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n\n"))
     }
 
     private fun TestProject.enableJoinOutputJars() {

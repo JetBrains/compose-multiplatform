@@ -139,6 +139,15 @@ internal object UnixUtils {
     val dpkgDeb: File by lazy {
         File("/usr/bin/dpkg-deb").checkExistingFile()
     }
+    val fakeroot: File by lazy {
+        File("/usr/bin/fakeroot").checkExistingFile()
+    }
+    val rpm: File by lazy {
+        File("/usr/bin/rpm").checkExistingFile()
+    }
+    val rpmbuild: File by lazy {
+        File("/usr/bin/rpmbuild").checkExistingFile()
+    }
 }
 
 internal fun jvmToolFile(toolName: String, javaHome: Provider<String>): File =
