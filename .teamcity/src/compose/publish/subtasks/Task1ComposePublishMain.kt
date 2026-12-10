@@ -1,6 +1,7 @@
 package compose.publish.subtasks
 
 import compose.Library
+import compose.common.dependenciesCache
 import compose.common.jdk
 import compose.common.linux
 import compose.common.linuxWithMoreMemory
@@ -75,6 +76,10 @@ private object Task1ComposePublishMainCommon : BuildType({
         }
     }
 
+    features {
+        dependenciesCache("compose-common-gradle-deps")
+    }
+
     dependencies {
         runAfter(Task1ComposePublishMainGate)
     }
@@ -99,6 +104,10 @@ private object Task1ComposePublishMainJvm : BuildType({
         for (library in publishingLibraries) {
             uploadToMavenSpace(library)
         }
+    }
+
+    features {
+        dependenciesCache("compose-jvm-gradle-deps")
     }
 
     dependencies {
@@ -127,6 +136,10 @@ private object Task1ComposePublishMainWeb : BuildType({
         }
     }
 
+    features {
+        dependenciesCache("compose-web-gradle-deps")
+    }
+
     dependencies {
         runAfter(Task1ComposePublishMainGate)
     }
@@ -152,6 +165,10 @@ private object Task1ComposePublishMainNative : BuildType({
         for (library in publishingLibraries) {
             uploadToMavenSpace(library)
         }
+    }
+
+    features {
+        dependenciesCache("compose-native-gradle-deps")
     }
 
     dependencies {

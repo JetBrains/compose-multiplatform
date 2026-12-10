@@ -3,6 +3,8 @@ package compose.publish.subtasks
 import compose.IntegrationTestVersions
 import compose.Library
 import compose.Vcs
+import compose.common.checkoutDependenciesCache
+import compose.common.checkoutDependencyDirs
 import compose.common.jdk
 import compose.common.linux
 import compose.common.runAfter
@@ -77,6 +79,7 @@ private object Task3ValidatePublicationExamples : BuildType({
         param("version.COMPOSE", "${Task0GenerateVersion.depParamRefs["version.COMPOSE"]}")
 
         param("env.GRADLE_OPTS", "-Dorg.gradle.daemon=false -Dkotlin.incremental=false")
+        checkoutDependencyDirs()
     }
 
     vcs {
@@ -119,6 +122,7 @@ private object Task3ValidatePublicationExamples : BuildType({
 
     features {
         composeDockerConnection()
+        checkoutDependenciesCache("compose-validate-examples")
     }
 
     dependencies {
@@ -144,6 +148,7 @@ private object Task3ValidatePublicationTemplatesTutorials : BuildType({
         param("version.COMPOSE_MATERIAL3", testMaterial3Version ?: "${Task0GenerateVersion.depParamRefs["version.COMPOSE_MATERIAL3"]}")
 
         param("env.GRADLE_OPTS", "-Dorg.gradle.daemon=false -Dkotlin.incremental=false")
+        checkoutDependencyDirs()
     }
 
     vcs {
@@ -208,6 +213,7 @@ private object Task3ValidatePublicationTemplatesTutorials : BuildType({
 
     features {
         composeDockerConnection()
+        checkoutDependenciesCache("compose-validate-templates-tutorials", cacheMavenRepository = true)
     }
 
     requirements {
@@ -224,6 +230,7 @@ private object Task3ValidatePublicationJdk11 : BuildType({
     params {
         param("version.COMPOSE", "${Task0GenerateVersion.depParamRefs["version.COMPOSE"]}")
         param("version.COMPOSE_MATERIAL3", testMaterial3Version ?: "${Task0GenerateVersion.depParamRefs["version.COMPOSE_MATERIAL3"]}")
+        checkoutDependencyDirs()
     }
 
     vcs {
@@ -279,6 +286,7 @@ private object Task3ValidatePublicationJdk11 : BuildType({
 
     features {
         composeDockerConnection()
+        checkoutDependenciesCache("compose-validate-jdk11", cacheMavenRepository = true)
     }
 
     requirements {
