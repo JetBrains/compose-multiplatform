@@ -185,6 +185,24 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun proguardMaxHeapSize(): Unit = with(testProject("application/proguard")) {
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            maxHeapSize.set("1g")
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+        }
+    }
+
+    @Test
     fun joinOutputJarsJvm() = with(testProject("application/jvm")) {
         joinOutputJars()
     }

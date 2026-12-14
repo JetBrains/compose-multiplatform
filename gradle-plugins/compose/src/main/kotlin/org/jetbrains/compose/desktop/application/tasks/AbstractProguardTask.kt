@@ -151,9 +151,12 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
         val args = arrayListOf<String>().apply {
             val maxHeapSize = maxHeapSize.orNull
             if (maxHeapSize != null) {
-                add("-Xmx:$maxHeapSize")
+                add("-Xmx$maxHeapSize")
             }
-            cliArg("-cp", proguardFiles.map { it.normalizedPath() }.joinToString(File.pathSeparator))
+            // The arguments are passed to the process directly (not via an @argfile),
+            // so the classpath must not be quoted: quotes would become part of the paths.
+            add("-cp")
+            add(proguardFiles.joinToString(File.pathSeparator) { it.normalizedPath() })
             add("proguard.ProGuard")
             // todo: consider separate flag
             cliArg("-verbose", verbose)
