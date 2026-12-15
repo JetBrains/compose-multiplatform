@@ -46,7 +46,8 @@ import org.jetbrains.compose.desktop.application.internal.PlistKeys
 import org.jetbrains.compose.desktop.application.internal.SKIKO_LIBRARY_PATH
 import org.jetbrains.compose.desktop.application.internal.cliArg
 import org.jetbrains.compose.desktop.application.internal.executeAotTrainingRun
-import org.jetbrains.compose.desktop.application.internal.restoreDmgModificationTimes
+import org.jetbrains.compose.desktop.application.internal.formatsWithModificationTimesWorkaround
+import org.jetbrains.compose.desktop.application.internal.restorePackageModificationTimes
 import org.jetbrains.compose.desktop.application.internal.files.FileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.MacJarSignFileCopyingProcessor
 import org.jetbrains.compose.desktop.application.internal.files.SimpleFileCopyingProcessor
@@ -125,10 +126,10 @@ abstract class AbstractJPackageTask @Inject constructor(
     @get:Input
     val packageFromUberJar: Property<Boolean> = objects.property<Boolean>().value(false)
 
+    /** See internal/wixToolset.kt */
     @get:InputDirectory
     @get:Optional
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    /** @see internal/wixToolset.kt */
     val wixToolsetDir: DirectoryProperty = objects.directoryProperty()
 
     @get:Input
@@ -161,7 +162,9 @@ abstract class AbstractJPackageTask @Inject constructor(
     val launcherJvmArgs: ListProperty<String> = objects.listProperty(String::class.java)
 
     /**
-     * The AOT configuration; only applicable to [TargetFormat.AppImage] and [TargetFormat.Dmg].
+     * The AOT configuration.
+     *
+     * Set only if the AOT configuration requires a training run.
      */
     @get:Input
     @get:Optional
@@ -501,6 +504,11 @@ abstract class AbstractJPackageTask @Inject constructor(
 
         cliArg("--dest", destinationDir)
         cliArg("--verbose", verbose)
+        jpackageTempDir?.let {
+            // jpackage requires the directory to be empty or not exist
+            it.deleteRecursively()
+            cliArg("--temp", it)
+        }
 
         cliArg("--name", packageName)
         cliArg("--icon", iconFile)
@@ -660,26 +668,50 @@ abstract class AbstractJPackageTask @Inject constructor(
         // invalidates the signature.
         createAotArchiveIfNeeded()
         modifyRuntimeOnMacOsIfNeeded()
-        restoreDmgModificationTimesIfNeeded()
+        if (needsPackageModificationTimesRestored) {
+            restorePackageModificationTimes()
+        }
         val outputFile = findOutputFileOrDir(destinationDir.ioFile, targetFormat)
         logger.lifecycle("The distribution is written to ${outputFile.canonicalPath}")
     }
 
     /**
-     * `jpackage` doesn't preserve the modification times of the app's files when creating a DMG, which causes the JVM
-     * to reject the class archive created by the AOT training run, so restore them.
+     * Whether the modification times of the app's files in the package need to be restored; see
+     * [restorePackageModificationTimes].
+     */
+    private val needsPackageModificationTimesRestored: Boolean
+        get() = (targetFormat in formatsWithModificationTimesWorkaround) &&
+            targetFormat.isCompatibleWith(currentOS) &&
+            (aotConfig.orNull?.mode?.needsTrainingRun == true)
+
+    /**
+     * The directory given to `jpackage` with `--temp` when creating a PKG, DEB or RPM package whose modification times
+     * need to be restored, so that the package can be rebuilt from the files `jpackage` prepares there; `null`
+     * otherwise.
+     */
+    private val jpackageTempDir: File?
+        get() = if (needsPackageModificationTimesRestored && (targetFormat != TargetFormat.Dmg))
+            workingDir.ioFile.resolve("jpackage")
+        else
+            null
+
+    /**
+     * `jpackage` doesn't preserve the modification times of the app's files when creating a DMG, PKG, DEB or RPM
+     * package, which causes the JVM to reject the class archive created by the AOT training run, so restore them.
      *
      * See https://youtrack.jetbrains.com/issue/JBR-10872/jpackage-doesnt-preserve-file-modification-times-when-creating-a-DMG
      */
-    private fun restoreDmgModificationTimesIfNeeded() {
-        if (currentOS != OS.MacOS || targetFormat != TargetFormat.Dmg) return
-        val aotConfig = aotConfig.orNull ?: return
-        if (!aotConfig.mode.needsTrainingRun) return
-
-        runExternalTool.restoreDmgModificationTimes(
-            dmg = findOutputFileOrDir(destinationDir.ioFile, targetFormat),
-            appDir = appImage.ioFile.resolve("${packageName.get()}.app"),
-            workDir = workingDir.ioFile.resolve("restoreDmgModificationTimes")
+    private fun restorePackageModificationTimes() {
+        val appDirName = if (currentOS == OS.MacOS) "${packageName.get()}.app" else packageName.get()
+        runExternalTool.restorePackageModificationTimes(
+            targetFormat = targetFormat,
+            packageFile = findOutputFileOrDir(destinationDir.ioFile, targetFormat),
+            appDir = appImage.ioFile.resolve(appDirName),
+            launcherName = packageName.get(),
+            jpackageTempDir = jpackageTempDir,
+            installationPath = installationPath.orNull,
+            pkgSigningKeychain = macSigner?.settings?.keychain,
+            workDir = workingDir.ioFile.resolve("restorePackageModificationTimes")
         )
     }
 

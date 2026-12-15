@@ -912,6 +912,8 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             }
             checkMacAppSignatureIsValid(release)
             checkMacAppRunsFromDmg(release)
+            checkMacAppRunsFromPkg(release)
+            checkLinuxAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -993,6 +995,8 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             }
             checkMacAppSignatureIsValid(release)
             checkMacAppRunsFromDmg(release)
+            checkMacAppRunsFromPkg(release)
+            checkLinuxAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -1004,6 +1008,38 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         }
 
         testPackageAndRun(release = true)
+    }
+
+    /**
+     * Checks the packages with an installation path for which jpackage lays out the app's files differently from the
+     * app image, and with a package name different from the app's name.
+     */
+    @Test
+    fun testAotPrebuildWithUsrInstallationPathAndLinuxPackageName() {
+        Assumptions.assumeTrue(currentOS == OS.Linux)
+
+        with(aotProject(AotMode.AotPrebuild, javaVersion = 25)) {
+            file("build.gradle.kts").appendOnNewLine(
+                """
+                compose.desktop {
+                    application {
+                        nativeDistributions {
+                            linux {
+                                installationPath = "/usr"
+                                packageName = "simple-package"
+                            }
+                        }
+                    }
+                }
+                """.trimIndent()
+            )
+
+            gradle(":packageReleaseDeb", ":packageReleaseRpm").checks {
+                check.taskSuccessful(":packageReleaseDeb")
+                check.taskSuccessful(":packageReleaseRpm")
+            }
+            checkLinuxPackagesHaveAppImageModificationTimes(release = true)
+        }
     }
 
     @Test
@@ -1079,6 +1115,129 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         } finally {
             runProcess(tool = MacUtils.hdiutil, args = listOf("detach", mountPoint.absolutePath))
         }
+    }
+
+    /**
+     * Checks that the macOS app runs from the packaged PKG.
+     *
+     * The PKG is expanded rather than installed; like installing, expanding keeps the modification times of the files
+     * in it. The test project is configured with `exitAppOnAotFailure = true`, so this also checks that the app's class
+     * archive can be used when the app is installed from the PKG.
+     */
+    private fun TestProject.checkMacAppRunsFromPkg(release: Boolean) {
+        if (currentOS != OS.MacOS) return
+
+        val pkg = binariesDir(release).resolve("pkg").listFiles { file -> file.extension == "pkg" }!!.single()
+        val expandedDir = file("build/expanded-pkg").apply { deleteRecursively() }
+        runProcess(tool = MacUtils.pkgutil, args = listOf("--expand-full", pkg.absolutePath, expandedDir.absolutePath))
+        val appDir = expandedDir.walk().single { file -> file.isDirectory && file.name.endsWith(".app") }
+        val result = runProcess(
+            tool = appDir.resolve("Contents/MacOS/${appDir.nameWithoutExtension}"),
+            args = emptyList(),
+            checkExitCodeIsNormal = false
+        )
+        assertEquals(0, result.exitCode, "Running the app from the PKG failed:\n${result.out}\n${result.err}")
+        assertTrue(
+            "Running app to create archive: false" in result.out,
+            "Unexpected output when running the app from the PKG:\n${result.out}"
+        )
+    }
+
+    /**
+     * Checks that the Linux app runs from the packaged DEB and RPM.
+     *
+     * The packages are extracted rather than installed; like installing, extracting keeps the modification times of the
+     * files in them. The test project is configured with `exitAppOnAotFailure = true`, so this also checks that the
+     * app's class archive can be used when the app is installed from the packages.
+     */
+    private fun TestProject.checkLinuxAppRunsFromPackages(release: Boolean) {
+        if (currentOS != OS.Linux) return
+
+        // Check all the packages before failing, to report all the broken ones
+        val failures = linuxPackageFormats.mapNotNull { format ->
+            val extractedDir = extractLinuxPackage(format, release)
+            val launcher = extractedDir.walk().single { file ->
+                file.isFile && (file.parentFile.name == "bin") &&
+                    file.parentFile.resolveSibling("lib/app/${file.name}.cfg").isFile
+            }
+            val result = runProcess(tool = launcher, args = emptyList(), checkExitCodeIsNormal = false)
+            when {
+                result.exitCode != 0 ->
+                    "Running the app from the $format package failed:\n${result.out}\n${result.err}"
+                "Running app to create archive: false" !in result.out ->
+                    "Unexpected output when running the app from the $format package:\n${result.out}"
+                else -> null
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n\n"))
+    }
+
+    /**
+     * Checks that the files of the app's content directory (the one with `app` and `runtime`) in the packaged DEB and
+     * RPM have the same modification times, in whole seconds, as in the app image.
+     *
+     * This is for packages the app can't be run from without installing them, e.g. with the `/usr` installation path,
+     * where the launcher looks for the app's files at their installed location.
+     */
+    private fun TestProject.checkLinuxPackagesHaveAppImageModificationTimes(release: Boolean) {
+        if (currentOS != OS.Linux) return
+
+        fun File.contentDir() = walk()
+            .single { file -> file.isFile && (file.extension == "cfg") && (file.parentFile.name == "app") }
+            .parentFile.parentFile
+
+        fun File.modificationTimesInSeconds() = walk()
+            .filter { it.isFile }
+            .associate { it.relativeTo(this).path to it.lastModified() / 1000 }
+
+        val appImageModificationTimes = binariesDir(release).resolve("app").contentDir().modificationTimesInSeconds()
+        // Check all the packages before failing, to report all the broken ones
+        val failures = linuxPackageFormats.mapNotNull { format ->
+            val packageModificationTimes = extractLinuxPackage(format, release).contentDir().modificationTimesInSeconds()
+            // Files laid out differently in the package than in the app image (e.g. libapplauncher.so) are skipped; the
+            // JVM doesn't check them
+            val mismatchedPaths = packageModificationTimes.keys.filter { path ->
+                (path in appImageModificationTimes) && (packageModificationTimes[path] != appImageModificationTimes[path])
+            }
+            when {
+                "app/${AotMode.AotPrebuild.ARCHIVE_NAME}" !in packageModificationTimes ->
+                    "No AOT cache in the $format package"
+                mismatchedPaths.isNotEmpty() ->
+                    "Modification times of ${mismatchedPaths.size} files in the $format package differ from the app " +
+                        "image, e.g. ${mismatchedPaths.first()}"
+                else -> null
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n\n"))
+    }
+
+    private val linuxPackageFormats = listOf("deb", "rpm")
+
+    private fun TestProject.binariesDir(release: Boolean) =
+        file("build/compose/binaries/main${if (release) "-release" else ""}")
+
+    /**
+     * Extracts the packaged DEB or RPM, keeping the modification times of its files, and returns the directory it was
+     * extracted into.
+     */
+    private fun TestProject.extractLinuxPackage(format: String, release: Boolean): File {
+        val packageFile = binariesDir(release).resolve(format).listFiles { file -> file.extension == format }!!.single()
+        val extractedDir = file("build/extracted-$format").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        if (format == "deb") {
+            runProcess(UnixUtils.dpkgDeb, listOf("-x", packageFile.absolutePath, extractedDir.absolutePath))
+        } else {
+            runProcess(
+                tool = File("/bin/sh"),
+                args = listOf(
+                    "-c",
+                    "rpm2archive - < '${packageFile.absolutePath}' | tar -xzf - -C '${extractedDir.absolutePath}'"
+                )
+            )
+        }
+        return extractedDir
     }
 
     private fun TestProject.enableJoinOutputJars() {
