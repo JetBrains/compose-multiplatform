@@ -1,11 +1,12 @@
-@file:JsModule("react-youtube-lite")
+@file:JsModule("react-lite-youtube-embed")
 @file:JsNonModule
 
 import react.*
 
-@JsName("ReactYouTubeLite")
-external val reactPlayer: RClass<ReactYouTubeProps>
+@JsName("default")
+external val reactPlayer: ComponentType<ReactYouTubeProps>
 
-external interface ReactYouTubeProps : RProps {
-	var url: String
+external interface ReactYouTubeProps : Props {
+	var id: String
+	var title: String
 }
