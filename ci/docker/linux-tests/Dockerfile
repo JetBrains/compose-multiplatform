@@ -14,6 +14,7 @@ RUN apt update -y && \
         maven \
         python-is-python3 \
         python3 \
+        rpm \
         unzip \
         wget \
         xvfb \
