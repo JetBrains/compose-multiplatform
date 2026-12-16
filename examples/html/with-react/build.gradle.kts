@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin
 import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec
 import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin
 
-import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootExtension
 plugins {
 	kotlin("multiplatform")
 	kotlin("plugin.compose")
@@ -19,7 +18,13 @@ repositories {
 
 kotlin {
 	js(IR) {
-		browser()
+		browser {
+			commonWebpackConfig {
+				cssSupport {
+					enabled.set(true)
+				}
+			}
+		}
 		binaries.executable()
 	}
 	sourceSets {
@@ -27,12 +32,11 @@ kotlin {
 			dependencies {
 				implementation(compose.html.core)
 				implementation(compose.runtime)
-				implementation("org.jetbrains.kotlin-wrappers:kotlin-react:17.0.2-pre.201-kotlin-1.5.0")
-				implementation("org.jetbrains.kotlin-wrappers:kotlin-react-dom:17.0.2-pre.201-kotlin-1.5.0")
-				implementation("org.jetbrains.kotlin-wrappers:kotlin-styled:5.3.0-pre.201-kotlin-1.5.0")
-				implementation(npm("react", "17.0.2"))
-				implementation(npm("react-dom", "17.0.2"))
-				implementation(npm("react-youtube-lite", "1.0.1"))
+				implementation("org.jetbrains.kotlin-wrappers:kotlin-react:2026.12.2-19.3.1")
+				implementation("org.jetbrains.kotlin-wrappers:kotlin-react-dom:2026.12.2-19.3.1")
+				implementation(npm("react", "19.3.1"))
+				implementation(npm("react-dom", "19.3.1"))
+				implementation(npm("react-lite-youtube-embed", "3.7.0"))
 			}
 		}
 	}
