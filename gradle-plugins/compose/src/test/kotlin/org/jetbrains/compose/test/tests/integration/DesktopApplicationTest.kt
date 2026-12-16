@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test
 import java.io.File
 import java.util.*
 import java.util.jar.JarFile
+import java.util.zip.ZipFile
 import kotlin.test.assertTrue
 
 class DesktopApplicationTest : GradlePluginTestBase() {
@@ -199,6 +200,177 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         )
         gradle(":proguardReleaseJars").checks {
             check.taskSuccessful(":proguardReleaseJars")
+        }
+    }
+
+    @Test
+    fun proguardLibraryRules(): Unit = with(testProject("application/proguardLibraryRules")) {
+        fun proguardedClasses(): Set<String> =
+            file("build/compose/tmp/main-release/proguard").walk()
+                .filter { it.isFile && it.name.endsWith(".jar") }
+                .flatMapTo(HashSet()) { jar ->
+                    ZipFile(jar).use { zip ->
+                        zip.entries().asSequence()
+                            .map { it.name }
+                            .filter { it.endsWith(".class") }
+                            .toList()
+                    }
+                }
+
+        // Not applied by default
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            val classes = proguardedClasses()
+            assertTrue("MainKt.class" in classes, "Main class is missing: $classes")
+            assertFalse("lib/KeptByLibraryRule.class" in classes, "Rules bundled in the library were applied")
+            assertFalse(KEEP_RULES_WITHOUT_LIBRARY_RULES_WARNING in check.log, "Unexpected warning about keepRules")
+        }
+
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            applyLibraryRules.set(true)
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            val classes = proguardedClasses()
+            assertTrue("MainKt.class" in classes, "Main class is missing: $classes")
+            assertTrue("lib/KeptByLibraryRule.class" in classes, "Rules bundled in the library weren't applied")
+            assertFalse("lib/Unused.class" in classes, "Unused library class wasn't removed")
+            assertFalse("KeptByAppJarRule.class" in classes, "Rules bundled in the main jar were applied")
+            check.logContains("Applying ProGuard rules bundled in ':lib' (lib.jar): lib.pro")
+        }
+
+        // The rules of external libraries can be ignored, and the rules of projects are still applied
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            keepRules {
+                                ignoreFrom("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm", "org.jetbrains.kotlinx:kotlinx-coroutines-core")
+                            }
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            assertTrue("lib/KeptByLibraryRule.class" in proguardedClasses(), "Rules bundled in a project weren't applied")
+            check.logContains("Applying ProGuard rules bundled in ':lib' (lib.jar): lib.pro")
+            check.logContainsMatch(Regex(
+                """Not applying ProGuard rules bundled in 'org\.jetbrains\.kotlinx:kotlinx-coroutines-core-jvm:[^']+' \([^)]+\), """ +
+                    """ignored by ignoreFrom\("org\.jetbrains\.kotlinx:kotlinx-coroutines-core-jvm"\)"""
+            ))
+            check.logContains(
+                "Keep rules from 'org.jetbrains.kotlinx:kotlinx-coroutines-core' are specified to be ignored, " +
+                    "but no such library is found in the application dependencies. " +
+                    "Note that only rules from external library dependencies can be ignored with ignoreFrom; " +
+                    "use ignoreFromProject for projects of the build, and ignoreFromJars for local jars. " +
+                    "Did you mean 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm'?"
+            )
+        }
+
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            keepRules {
+                                ignoreFromAllExternalDependencies = true
+                            }
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            assertTrue("lib/KeptByLibraryRule.class" in proguardedClasses(), "Rules bundled in a project weren't applied")
+            check.logContains("Applying ProGuard rules bundled in ':lib' (lib.jar): lib.pro")
+            check.logContainsMatch(Regex(
+                """Not applying ProGuard rules bundled in 'org\.jetbrains\.kotlinx:kotlinx-coroutines-core-jvm:[^']+' \([^)]+\), """ +
+                    """ignored by ignoreFrom"""
+            ))
+            check.logContains("ignored by ignoreFromAllExternalDependencies")
+            // Only the rules of projects are applied
+            assertFalse(
+                Regex("Applying ProGuard rules bundled in '[^:']").containsMatchIn(check.log),
+                "Rules bundled in an external library were applied"
+            )
+        }
+
+        // The rules of any jar can be ignored by its file name
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            keepRules {
+                                ignoreFromJars("l?b.jar")
+                            }
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            assertFalse("lib/KeptByLibraryRule.class" in proguardedClasses(), "Rules bundled in an ignored jar were applied")
+            check.logContains("Not applying ProGuard rules bundled in ':lib' (lib.jar), ignored by ignoreFromJars(\"l?b.jar\")")
+        }
+
+        // The rules of projects can be ignored by path
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            keepRules {
+                                ignoreFromProject(":lib", ":missing")
+                            }
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            assertFalse("lib/KeptByLibraryRule.class" in proguardedClasses(), "Rules bundled in an ignored project were applied")
+            check.logContains("Not applying ProGuard rules bundled in ':lib' (lib.jar), ignored by ignoreFromProject(\":lib\")")
+            check.logContains(
+                "Keep rules from project ':missing' are specified to be ignored, " +
+                    "but no such project is found in the application dependencies."
+            )
+        }
+
+        // keepRules settings have no effect when the library rules aren't applied
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.release.proguard {
+                            applyLibraryRules.set(false)
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+        gradle(":proguardReleaseJars").checks {
+            check.taskSuccessful(":proguardReleaseJars")
+            assertFalse("lib/KeptByLibraryRule.class" in proguardedClasses(), "Rules bundled in the library were applied")
+            check.logContains(KEEP_RULES_WITHOUT_LIBRARY_RULES_WARNING)
+            assertFalse(
+                "Applying ProGuard rules bundled in" in check.log || "Not applying ProGuard rules bundled in" in check.log,
+                "Library rules were processed"
+            )
         }
     }
 
@@ -1253,3 +1425,6 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         file("build.gradle").modify { "$it\n$enableJoinOutputJars" }
     }
 }
+
+private const val KEEP_RULES_WITHOUT_LIBRARY_RULES_WARNING =
+    "w: ProGuard keepRules settings have no effect, because applyLibraryRules is false."

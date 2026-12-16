@@ -6,8 +6,10 @@
 package org.jetbrains.compose.desktop.application.tasks
 
 import org.gradle.api.file.*
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.*
 import org.gradle.api.tasks.Optional
 import org.gradle.work.DisableCachingByDefault
@@ -52,12 +54,49 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
     val joinOutputJars: Property<Boolean> = objects.property()
 
     // todo: DSL for excluding default rules
-    // also consider pulling coroutines rules from coroutines artifact
-    // https://github.com/Kotlin/kotlinx.coroutines/blob/master/kotlinx-coroutines-core/jvm/resources/META-INF/proguard/coroutines.pro
     @get:Optional
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     val defaultComposeRulesFile: RegularFileProperty = objects.fileProperty()
+
+    /**
+     * Whether to apply the ProGuard rules bundled in library jars (files in `META-INF/proguard/`).
+     */
+    @get:Optional
+    @get:Input
+    val applyLibraryRules: Property<Boolean> = objects.property()
+
+    /**
+     * External libraries whose bundled rules are not applied: `group:module` or `group:module:version`.
+     */
+    @get:Input
+    val ignoreLibraryRulesFrom: SetProperty<String> = objects.setProperty(String::class.java)
+
+    /**
+     * Project dependencies whose bundled rules are not applied, by path.
+     */
+    @get:Input
+    val ignoreLibraryRulesFromProjects: SetProperty<String> = objects.setProperty(String::class.java)
+
+    /**
+     * Glob patterns of the names of the library jars whose bundled rules are not applied.
+     */
+    @get:Input
+    val ignoreLibraryRulesFromJars: SetProperty<String> = objects.setProperty(String::class.java)
+
+    /**
+     * Whether the rules bundled in all the external libraries are not applied.
+     */
+    @get:Optional
+    @get:Input
+    val ignoreLibraryRulesFromAllExternalDependencies: Property<Boolean> = objects.property()
+
+    /**
+     * Maps the absolute paths of the input jars resolved from dependencies
+     * to their library ids (`group:module:version`, or project paths).
+     */
+    @get:Input
+    val libraryIds: MapProperty<String, String> = objects.mapProperty(String::class.java, String::class.java)
 
     @get:Input
     val proguardVersion: Property<String> = objects.property()
@@ -84,6 +123,8 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
     private val rootConfigurationFile = workingDir.map { it.file("root-config.pro") }
 
     private val jarsConfigurationFile = workingDir.map { it.file("jars-config.pro") }
+
+    private val libraryRulesDir = workingDir.map { it.dir("library-rules") }
 
     @TaskAction
     fun execute() {
@@ -123,6 +164,23 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
             }
         }
 
+        val libraryRulesFiles = if (applyLibraryRules.orNull == true) {
+            extractLibraryRules(inputToOutputJars)
+        } else {
+            val hasKeepRulesSettings =
+                ignoreLibraryRulesFrom.getOrElse(emptySet()).isNotEmpty() ||
+                    ignoreLibraryRulesFromProjects.getOrElse(emptySet()).isNotEmpty() ||
+                    ignoreLibraryRulesFromJars.getOrElse(emptySet()).isNotEmpty() ||
+                    ignoreLibraryRulesFromAllExternalDependencies.getOrElse(false)
+            if (hasKeepRulesSettings) {
+                logger.warn(
+                    "w: ProGuard keepRules settings have no effect, because applyLibraryRules is false. " +
+                        "Set applyLibraryRules to true to apply the ProGuard rules bundled in libraries."
+                )
+            }
+            emptyList()
+        }
+
         rootConfigurationFile.ioFile.bufferedWriter().use { writer ->
             if (dontobfuscate.orNull == true) {
                 writer.writeLn("-dontobfuscate")
@@ -141,7 +199,7 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
             val includeFiles = sequenceOf(
                 jarsConfigurationFile.ioFile,
                 defaultComposeRulesFile.ioFile
-            ) + configurationFiles.files.asSequence()
+            ) + libraryRulesFiles.asSequence() + configurationFiles.files.asSequence()
             for (configFile in includeFiles.filterNotNull()) {
                 writer.writeLn("-include '${configFile.normalizedPath()}'")
             }
@@ -169,6 +227,53 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
             environment = emptyMap(),
             logToConsole = ExternalToolRunner.LogToConsole.Always
         ).assertNormalExitValue()
+    }
+
+    /**
+     * Extracts the rules bundled in the library jars (all the input jars, except the main one),
+     * the same way Android Gradle Plugin does for jar dependencies,
+     * and returns the rules files to apply.
+     */
+    private fun extractLibraryRules(inputToOutputJars: Map<File, File>): List<File> {
+        val mainJar = mainJar.ioFile
+        val libraryRulesDir = libraryRulesDir.ioFile
+        val libraryIds = libraryIds.getOrElse(emptyMap())
+        val exclusions = LibraryRulesExclusions(
+            ignoreFrom = ignoreLibraryRulesFrom.getOrElse(emptySet()),
+            ignoreFromAllExternalDependencies = ignoreLibraryRulesFromAllExternalDependencies.getOrElse(false),
+            ignoreFromProjects = ignoreLibraryRulesFromProjects.getOrElse(emptySet()),
+            ignoreFromJars = ignoreLibraryRulesFromJars.getOrElse(emptySet()),
+        )
+        val result = inputToOutputJars.entries
+            .filter { (input, _) -> input != mainJar }
+            .flatMap { (input, output) ->
+                val libraryId = libraryIds[input.absolutePath]
+                val libraryDescription = if (libraryId != null) "'$libraryId' (${input.name})" else "'${input.name}'"
+                val exclusion = exclusions.findExclusion(libraryId, input.name)
+
+                // The output name is unique for each jar, and identifies the jar in ProGuard errors.
+                // Rules of excluded libraries are extracted too, to make it easy to copy and fix them.
+                val rulesDir = libraryRulesDir.resolve(output.nameWithoutExtension)
+                val rules = extractLibraryProguardRules(input, rulesDir)
+                when {
+                    rules.isEmpty() -> emptyList()
+                    exclusion != null -> {
+                        logger.info(
+                            "Not applying ProGuard rules bundled in $libraryDescription, ignored by $exclusion: " +
+                                rules.joinToString { it.name } + ", extracted to '${rulesDir.normalizedPath()}'"
+                        )
+                        emptyList()
+                    }
+                    else -> {
+                        logger.info("Applying ProGuard rules bundled in $libraryDescription: ${rules.joinToString { it.name }}")
+                        rules.map { it.file }
+                    }
+                }
+            }
+        for (warning in exclusions.unusedExclusionsWarnings(libraryIds.values)) {
+            logger.warn("w: $warning")
+        }
+        return result
     }
 
     private fun Writer.writeLn(s: String) {
