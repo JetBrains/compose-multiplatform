@@ -73,6 +73,7 @@ val token = argsKeyToValue["token"]
 
 val teamcityConfigRepo = "ssh://git@git.jetbrains.team/ui/compose-teamcity-config.git"
 val libraryKtPath = ".teamcity/compose/Library.kt"
+val localLibraryKtPath = scriptDir.parentFile.parentFile.resolve(".teamcity/src/compose/Library.kt")
 
 // Parse sections from [PR_FORMAT.md]
 fun parseSections(title: String) = prFormatFile
@@ -521,11 +522,15 @@ fun androidxLibToVersion(commit: String): Map<String, String> {
     val libraryKt = try {
         spaceContentOf(teamcityConfigRepo, libraryKtPath, commit)
     } catch (e: Exception) {
-        throw IllegalStateException(
-            "Can't read $libraryKtPath from $teamcityConfigRepo for $commit. Either $commit doesn't exist there," +
+        try {
+            localLibraryKtPath.readText()
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "Can't read $libraryKtPath from $teamcityConfigRepo for $commit. Either $commit doesn't exist there," +
                     " or you need to register your ssh key in https://jetbrains.team/m/me/authentication?tab=GitKeys",
-            e
-        )
+                e
+            )
+        }
     }
     check(libraryKt.isNotBlank()) {
         "$libraryKtPath in $teamcityConfigRepo for $commit is empty"

@@ -44,6 +44,18 @@ _Changes since 1.13.0_
 - Support AutoFill and save login and password in text fields [#3655](https://github.com/JetBrains/compose-multiplatform-core/pull/3655)
 - Accessibility: material3 components such as `TimePicker`, `ExposedDropdownMenu`, `FloatingToolbar` and tooltips now adapt their behavior when an accessibility feature (e.g. VoiceOver) is active [#3690](https://github.com/JetBrains/compose-multiplatform-core/pull/3690)
 
+### Desktop
+
+- _(prerelease fix)_ Bump Compose Hot Reload to [1.4.0-alpha01](https://github.com/JetBrains/compose-hot-reload/releases/tag/v1.4.0-alpha01) with experimental Android support [#5822](https://github.com/JetBrains/compose-multiplatform/pull/5822)
+
+### Resources
+
+- Support non-first device languages [#5759](https://github.com/JetBrains/compose-multiplatform/pull/5759)
+
+### Gradle Plugin
+
+- Added experimental support for selecting the Skia Graphite rendering backend on iOS through `compose.ios.renderingBackend`. Ganesh remains the default [#5803](https://github.com/JetBrains/compose-multiplatform/pull/5803)
+
 ## Fixes
 
 ### Multiple Platforms
@@ -91,10 +103,6 @@ _Changes since 1.13.0_
 - Fix the iOS text-field edit menu staying visible or reappearing when typing immediately after a long press with native text input enabled [#3692](https://github.com/JetBrains/compose-multiplatform-core/pull/3692)
 - Fixed `UIKitView` clipping the right edge of native controls such as `UISwitch` [#3696](https://github.com/JetBrains/compose-multiplatform-core/pull/3696)
 - Fixed overscroll consuming scroll delta instead of passing it on to nested scroll first [#3711](https://github.com/JetBrains/compose-multiplatform-core/pull/3711)
-- Fix overlay interop clipping during iOS animations [#3722](https://github.com/JetBrains/compose-multiplatform-core/pull/3722)
-- `BasicTextField`: Clear focused state after terminal IME actions in single-line text fields [#3698](https://github.com/JetBrains/compose-multiplatform-core/pull/3698)
-- `CollectionInfo` and `CollectionItemInfo` semantics are now exposed to VoiceOver, so item positions in lists and grids are announced [#3702](https://github.com/JetBrains/compose-multiplatform-core/pull/3702)
-- Fix memory leak where a `ComposeUIViewController` containing `UIKitView` or `UIKitViewController` was never deallocated after removal [#3704](https://github.com/JetBrains/compose-multiplatform-core/pull/3704)
 
 ### Desktop
 
@@ -104,7 +112,11 @@ _Changes since 1.13.0_
 - Work around X11 touchscreen `MOUSE_RELEASED` and `MOUSE_WHEEL` events carrying `BUTTON1_DOWN_MASK` so touch taps and scrolls work properly [#3120](https://github.com/JetBrains/compose-multiplatform-core/pull/3120)
 - Implemented accessibility for `LinkAnnotation`s [#3677](https://github.com/JetBrains/compose-multiplatform-core/pull/3677)
 - Fix crash when trying to paste from or get the contents of a busy clipboard [#3685](https://github.com/JetBrains/compose-multiplatform-core/pull/3685)
-- Fix `SwingPanel` flickering on window resize [#3734](https://github.com/JetBrains/compose-multiplatform-core/pull/3734)
+- Removed unused and deprecated `ascProvider` property from macOS notarization settings [#5810](https://github.com/JetBrains/compose-multiplatform/pull/5810)
+- Fix signing on macOS when used together with AOT modes that require a training run [#5811](https://github.com/JetBrains/compose-multiplatform/pull/5811)
+- Fixed app signing when used together with file assocations [#5812](https://github.com/JetBrains/compose-multiplatform/pull/5812)
+- Fix .dmg packaging with AOT modes requiring a training run [#5814](https://github.com/JetBrains/compose-multiplatform/pull/5814)
+- [macOS] Fixed pkg packaging with `appStore = true` [#5817](https://github.com/JetBrains/compose-multiplatform/pull/5817)
 
 ### Web
 
@@ -116,6 +128,15 @@ _Changes since 1.13.0_
 - Improve web startup time by avoiding a redundant webgl context check [#3634](https://github.com/JetBrains/compose-multiplatform-core/pull/3634)
 - Fix material3 `DatePicker` incorrect timezone [#3688](https://github.com/JetBrains/compose-multiplatform-core/pull/3688)
 - Selecting an autocorrect suggestion replaces the word as expected in Safari on iOS [#3693](https://github.com/JetBrains/compose-multiplatform-core/pull/3693)
+
+### Resources
+
+- Fix an exception when reading empty resource files or partial reads that return no data on iOS and macOS [#5790](https://github.com/JetBrains/compose-multiplatform/pull/5790)
+- Fixed a deadlock when loading resources on Android in an active unconfined coroutine event loop [#5820](https://github.com/JetBrains/compose-multiplatform/pull/5820)
+
+### Gradle Plugin
+
+- Don't fail JS tests when an executable binary is not declared [#5772](https://github.com/JetBrains/compose-multiplatform/pull/5772)
 
 ## Components
 
