@@ -39,7 +39,7 @@ fun findSnippets(dirs: List<String>): List<SnippetData> {
 }
 
 fun cloneTemplate(template: String, index: Int, content: String): File {
-  val tempDir = file("${project.buildDir.absolutePath}/temp/cloned-$index")
+  val tempDir = file("${layout.buildDirectory.get().asFile.absolutePath}/temp/cloned-$index")
   tempDir.deleteRecursively()
   tempDir.mkdirs()
   file("${projectDir.parentFile.parentFile.absolutePath}/ci/templates/$template").copyRecursively(tempDir)
@@ -111,7 +111,7 @@ fun checkDirs(dirs: List<String>, template: String, buildCmd: String, kotlinVers
 // with whitespace marks code that shall not be checked.
 tasks.register("check") {
   val checks = createCheckSpecs(
-    checkTargets = (project.property("CHECK_TARGET")?.toString() ?: "all").toLowerCase()
+    checkTargets = (project.property("CHECK_TARGET")?.toString() ?: "all").lowercase()
   )
 
   doLast {
