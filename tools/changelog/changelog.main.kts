@@ -416,8 +416,9 @@ fun extractReleaseNotes(body: String?, prNumber: Int, prLink: String): ReleaseNo
         return sectionBody
             .drop(1)
             .split { it.startsWith("-") }
-            .map { entryBody ->
+            .mapNotNull { entryBody ->
                 val title = entryBody.first().trim().removePrefix("-").removeSuffix(".").trim()
+                if (title.isEmpty()) return@mapNotNull null
                 val details = entryBody.drop(1)
                     .dropWhile { it.isBlank() }
                     .dropLastWhile { it.isBlank() }
