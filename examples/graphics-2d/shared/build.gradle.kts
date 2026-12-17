@@ -36,7 +36,7 @@ kotlin {
     android {
         namespace = "org.jetbrains.Graphics2D"
         compileSdk {
-            version = release(37) { minorApiLevel = 1 }
+            version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 26
 
