@@ -35,7 +35,7 @@ kotlin {
     android {
         namespace = "example.imageviewer.shared"
         compileSdk {
-            version = release(37) { minorApiLevel = 2 }
+            version = release(37) { minorApiLevel = 1 }
         }
         minSdk = 26
 

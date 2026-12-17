@@ -19,7 +19,7 @@ dependencies {
 
 android {
     compileSdk {
-        version = release(37) { minorApiLevel = 2 }
+        version = release(37) { minorApiLevel = 1 }
     }
     namespace = "org.jetbrains.graphics2d"
     defaultConfig {

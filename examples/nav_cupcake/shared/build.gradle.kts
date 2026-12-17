@@ -27,7 +27,7 @@ kotlin {
     android {
         namespace = "org.jetbrains.nav_cupcake.shared"
         compileSdk {
-            version = release(37) { minorApiLevel = 2 }
+            version = release(37) { minorApiLevel = 1 }
         }
         minSdk = 26
 
