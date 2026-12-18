@@ -305,11 +305,7 @@ fun generateChangelog() {
         }.toMap(),
     )
     val latest = newerVersionIndex(versionsData.latest, current)
-    val currentStable = VersionIndex(
-        pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
-        libraries = current.libraries.filterValues { !it.version.contains("-") }
-    )
-    val stable = newerVersionIndex(versionsData.stable, currentStable)
+    val stable = newerVersionIndex(versionsData.stable, current, stableOnly = true)
 
     versionsFile.writeText(buildString {
         listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->
@@ -613,16 +609,15 @@ fun parseVersionsData(): VersionsData {
         .substringBefore("\n# ")
 
     return VersionsData(
-        stable = parseVersionIndex(versionsSection("Stable"), stableOnly = true),
+        stable = parseVersionIndex(versionsSection("Stable")),
         latest = parseVersionIndex(versionsSection("Latest")),
     )
 }
 
-fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionIndex {
+fun parseVersionIndex(markdown: String): VersionIndex {
     val pluginVersion = Regex("`org\\.jetbrains\\.compose` version `([^`]+)`")
         .findAll(markdown)
         .map { it.groupValues[1] }
-        .filter { !stableOnly || !it.contains("-") }
         .maxWithOrNull { first, second -> compareVersions(first, second) }
     val versionRegex = Regex("`[^`]*:([^:`]+)`")
     val redirectVersionRegex = Regex("#([^)#]+)\\)")
@@ -632,7 +627,6 @@ fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionInd
         if (!line.startsWith("| ")) continue
         val title = line.removePrefix("|").substringBefore("|").trim()
         val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
-        if (stableOnly && version.contains("-")) continue
         val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
         val previous = libraries[title]
         if (previous == null || compareVersions(version, previous.version) > 0) {
@@ -643,14 +637,16 @@ fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionInd
     return VersionIndex(pluginVersion, libraries)
 }
 
-fun newerVersionIndex(base: VersionIndex, update: VersionIndex): VersionIndex {
+fun newerVersionIndex(base: VersionIndex, update: VersionIndex, stableOnly: Boolean = false): VersionIndex {
+    val updatePluginVersion = update.pluginVersion?.takeUnless { stableOnly && it.contains("-") }
     val pluginVersion = when {
-        base.pluginVersion == null -> update.pluginVersion
-        update.pluginVersion == null || compareVersions(update.pluginVersion, base.pluginVersion) <= 0 -> base.pluginVersion
-        else -> update.pluginVersion
+        base.pluginVersion == null -> updatePluginVersion
+        updatePluginVersion == null || compareVersions(updatePluginVersion, base.pluginVersion) <= 0 -> base.pluginVersion
+        else -> updatePluginVersion
     }
     val libraries = base.libraries.toMutableMap()
     for ((title, published) in update.libraries) {
+        if (stableOnly && published.version.contains("-")) continue
         val previous = libraries[title]
         if (previous == null || compareVersions(published.version, previous.version) > 0) {
             libraries[title] = published

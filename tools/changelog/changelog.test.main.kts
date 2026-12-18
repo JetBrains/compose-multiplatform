@@ -4,8 +4,9 @@ import java.nio.file.Files
 // Tests
 
 val tests = listOf(
-    test("test prerelease updates Latest only") {
-        // State: COMPOSE publishes Runtime, UI, Foundation, and Material; NAVIGATION publishes the fifth row.
+    test("test prerelease updates Latest and preserves existing Stable prereleases") {
+        // State: Stable has prerelease plugin/Compose versions and an older Navigation prerelease.
+        // COMPOSE publishes Runtime, UI, Foundation, and Material; NAVIGATION publishes the fifth row.
         // COMPOSE_MATERIAL3 has a publishing version, but is excluded from release rows.
         prepareReleases(
             release(
@@ -26,7 +27,7 @@ val tests = listOf(
                 composePullRequest = 201,
             ),
         )
-        seedVersions("1.0.0", "1.0.0", "2.0.0", "1.0.0", "1.0.0", "2.0.0")
+        seedVersions("1.0.0-alpha01", "1.0.0-alpha01", "1.9.0-alpha01", "1.0.0", "1.0.0", "2.0.0")
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
@@ -53,8 +54,8 @@ val tests = listOf(
             | Material | `org.jetbrains.compose.material:material*:1.1.0-alpha01` | [Material 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-material#1.1.0-alpha01) |
             | Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` | [Navigation 2.0.0](https://developer.android.com/jetpack/androidx/releases/navigation#2.0.0) |
         """.trimIndent())
-        // Expected: Latest advances to the prerelease; Stable retains all four Compose rows and Navigation.
-        check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
+        // Expected: prerelease plugin/Compose values do not replace Stable; stable Navigation advances to 2.0.0.
+        check(versionsFile.readText() == versionsMarkdown("1.0.0-alpha01", "1.0.0-alpha01", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
     },
     test("test missing versions index is created from current release only") {
         // State: history contains stable 1.0.0; current Compose is a prerelease and Navigation is stable 2.0.0.
