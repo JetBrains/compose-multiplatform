@@ -200,13 +200,17 @@ fun generateChangelog() {
     /**
      * Format a row of the `### Released libraries` table from the current release's publishing versions.
      */
-    fun formatLibraryRow(row: LibraryRow): String? {
+    fun publishedLibrary(row: LibraryRow): PublishedLibrary? {
         val libraryKey = row.libraryKey ?: return null
         val version = androidxLibToVersion[libraryKey] ?: return null
         val redirectVersion = androidxLibToRedirectionVersion[row.redirectKey]
             ?: error("Can't find redirection version for '${row.title}' in $versionCommit")
 
-        return formatLibraryTableRow(row, version, redirectVersion)
+        return PublishedLibrary(version, redirectVersion)
+    }
+
+    fun formatLibraryRow(row: LibraryRow): String? = publishedLibrary(row)?.let {
+        formatLibraryTableRow(row, it.version, it.redirectVersion)
     }
 
     fun getChangelog(firstCommit: String, lastCommit: String, firstVersion: String, lastVersion: String): String {
@@ -293,20 +297,25 @@ fun generateChangelog() {
         newChangelog + previousChangelog
     )
 
-    val historicalLatest = parseVersionIndex(previousChangelog)
-    val historicalStable = parseVersionIndex(previousChangelog, stableOnly = true)
     val existingVersions = versionsFile.takeIf { it.exists() }?.readText().orEmpty()
-    val existingStable = versionsSection(existingVersions, "Stable")?.let(::parseVersionIndex)
-    val existingLatest = versionsSection(existingVersions, "Latest")?.let(::parseVersionIndex)
-    var stable = existingStable ?: historicalStable
-    var latest = existingLatest ?: historicalLatest
-    val current = parseVersionIndex(newChangelog)
-    latest = newerVersionIndex(latest, current)
-    val currentStable = current.copy(
+    val existingStable = versionsSection(existingVersions, "Stable")
+        ?.let { parseVersionIndex(it, stableOnly = true) }
+        ?: VersionIndex()
+    val existingLatest = versionsSection(existingVersions, "Latest")
+        ?.let { parseVersionIndex(it) }
+        ?: VersionIndex()
+    val current = VersionIndex(
+        pluginVersion = versionCompose,
+        libraries = libraryRows.mapNotNull { row ->
+            row.publishedLibrary()?.let { row.title to it }
+        }.toMap(),
+    )
+    val latest = newerVersionIndex(existingLatest, current)
+    val currentStable = VersionIndex(
         pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
         libraries = current.libraries.filterValues { !it.version.contains("-") }
     )
-    stable = newerVersionIndex(stable, currentStable)
+    val stable = newerVersionIndex(existingStable, currentStable)
 
     versionsFile.writeText(buildString {
         listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->

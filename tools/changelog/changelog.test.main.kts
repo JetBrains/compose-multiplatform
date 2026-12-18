@@ -5,7 +5,7 @@ import java.nio.file.Files
 
 val tests = listOf(
     test("test prerelease updates Latest only") {
-        // State: VERSIONS.md is missing; history has only stable 1.0.0 versions.
+        // State: VERSIONS.md is missing; changelog history has stable 1.0.0 versions.
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
@@ -32,7 +32,8 @@ val tests = listOf(
             | Material | `org.jetbrains.compose.material:material*:1.1.0-alpha01` | [Material 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-material#1.1.0-alpha01) |
             | Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` | [Navigation 2.0.0](https://developer.android.com/jetpack/androidx/releases/navigation#2.0.0) |
         """.trimIndent())
-        check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
+        // Expected: only the current release is indexed; changelog history does not seed Stable.
+        check(versionsFile.readText() == versionsMarkdown(null, null, null, "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
     },
     test("test newer stable updates both sections") {
         // State: the index is in Stable/Latest format, with Latest 1.1.0-alpha01.
@@ -156,24 +157,30 @@ class TestFixture {
     }
 
     fun versionsMarkdown(
-        stablePlugin: String,
-        stableRuntime: String,
-        stableNavigation: String,
-        latestPlugin: String,
-        latestRuntime: String,
-        latestNavigation: String,
+        stablePlugin: String?,
+        stableRuntime: String?,
+        stableNavigation: String?,
+        latestPlugin: String?,
+        latestRuntime: String?,
+        latestNavigation: String?,
     ) = versionSection("Stable", stablePlugin, stableRuntime, stableNavigation) + "\n" +
             versionSection("Latest", latestPlugin, latestRuntime, latestNavigation)
 
-    private fun versionSection(heading: String, plugin: String, runtime: String, navigation: String) = buildString {
+    private fun versionSection(heading: String, plugin: String?, runtime: String?, navigation: String?) = buildString {
         appendLine("# $heading")
         appendLine()
-        appendLine("`org.jetbrains.compose` version `$plugin`")
-        appendLine()
+        plugin?.let {
+            appendLine("`org.jetbrains.compose` version `$it`")
+            appendLine()
+        }
         appendLine("| Library group | Coordinates | Based on Jetpack |")
         appendLine("|---------------|-------------|------------------|")
-        appendLine("| Runtime | `org.jetbrains.compose.runtime:runtime*:$runtime` | [Runtime $runtime](https://developer.android.com/jetpack/androidx/releases/compose-runtime#$runtime) |")
-        appendLine("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:$navigation` | [Navigation $navigation](https://developer.android.com/jetpack/androidx/releases/navigation#$navigation) |")
+        runtime?.let {
+            appendLine("| Runtime | `org.jetbrains.compose.runtime:runtime*:$it` | [Runtime $it](https://developer.android.com/jetpack/androidx/releases/compose-runtime#$it) |")
+        }
+        navigation?.let {
+            appendLine("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:$it` | [Navigation $it](https://developer.android.com/jetpack/androidx/releases/navigation#$it) |")
+        }
     }
 
     fun runChangelog(previousTag: String, currentTag: String, expectSuccess: Boolean = true): String {
