@@ -5,6 +5,7 @@
 
 package org.jetbrains.compose.desktop.application.dsl
 
+import org.gradle.api.Action
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
@@ -23,4 +24,13 @@ abstract class ProguardSettings @Inject constructor(
     val obfuscate: Property<Boolean> = objects.property<Boolean>().value(false)
     val optimize: Property<Boolean> = objects.property<Boolean>().value(true)
     val joinOutputJars: Property<Boolean> = objects.property<Boolean>().value(false)
+    val applyLibraryRules: Property<Boolean> = objects.property<Boolean>().value(false)
+
+    /**
+     * Configures which of the ProGuard rules bundled in libraries are applied, when [applyLibraryRules] is enabled.
+     */
+    val keepRules: ProguardKeepRules = objects.newInstance(ProguardKeepRules::class.java)
+    fun keepRules(fn: Action<ProguardKeepRules>) {
+        fn.execute(keepRules)
+    }
 }

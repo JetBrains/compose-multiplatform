@@ -260,6 +260,11 @@ private fun JvmApplicationContext.configureProguardTask(
     dontoptimize.set(settings.optimize.map { !it })
 
     joinOutputJars.set(settings.joinOutputJars)
+    applyLibraryRules.set(settings.applyLibraryRules)
+    ignoreLibraryRulesFrom.set(settings.keepRules.ignoredLibraries)
+    ignoreLibraryRulesFromAllExternalDependencies.set(settings.keepRules.ignoreFromAllExternalDependencies)
+    ignoreLibraryRulesFromProjects.set(settings.keepRules.ignoredProjects)
+    ignoreLibraryRulesFromJars.set(settings.keepRules.ignoredJars)
 
     dependsOn(unpackDefaultResources)
     defaultComposeRulesFile.set(unpackDefaultResources.flatMap { it.resources.defaultComposeProguardRules })
@@ -271,6 +276,12 @@ private fun JvmApplicationContext.configureProguardTask(
     useAppRuntimeFiles { files ->
         inputFiles.from(files.allRuntimeJars)
         mainJar.set(files.mainJar)
+        files.libraryIds?.let { ids ->
+            // Resolve the library ids only when they are used
+            libraryIds.set(settings.applyLibraryRules.flatMap { apply ->
+                if (apply) ids else project.provider { emptyMap() }
+            })
+        }
     }
 }
 
