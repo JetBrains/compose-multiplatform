@@ -1,0 +1,35 @@
+name: Run changelog tests
+
+on:
+  pull_request:
+    paths:
+      - 'tools/changelog/**'
+      - '.github/workflows/changelog.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'tools/changelog/**'
+      - '.github/workflows/changelog.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Kotlin
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/kotlin-compiler.zip" https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+
+      - name: Run changelog tests
+        run: kotlin tools/changelog/changelog.test.main.kts
