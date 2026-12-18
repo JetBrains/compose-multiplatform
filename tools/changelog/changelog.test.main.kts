@@ -23,7 +23,7 @@ val tests = listOf(
                 navigationVersion = "1.10.0-beta01",
             ),
         )
-        seedVersions("1.9.0", "1.9.0", "1.9.0", "1.10.0-alpha01", "1.10.0-alpha99", "1.10.0-alpha01")
+        createVersionsMd("1.9.0", "1.9.0", "1.9.0", "1.10.0-alpha01", "1.10.0-alpha99", "1.10.0-alpha01")
         runChangelog("v1.9.0", "v1.10.0")
 
         // Expected: Stable advances by minor version; Latest replaces same-core prerelease with stable,
@@ -53,7 +53,7 @@ val tests = listOf(
                 composePullRequest = 201,
             ),
         )
-        seedVersions("1.0.0-alpha01", "1.0.0-alpha01", "1.9.0-alpha01", "1.0.0", "1.0.0", "2.0.0")
+        createVersionsMd("1.0.0-alpha01", "1.0.0-alpha01", "1.9.0-alpha01", "1.0.0", "1.0.0", "2.0.0")
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
@@ -125,7 +125,7 @@ val tests = listOf(
                 navigationVersion = "2.2.0-alpha01",
             ),
         )
-        seedVersions("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.2.0-alpha01")
+        createVersionsMd("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.2.0-alpha01")
         runChangelog("v1.1.0-alpha01", "v1.2.0")
 
         // Expected: the four Compose rows advance in both sections; the Navigation prerelease stays Latest only.
@@ -149,7 +149,7 @@ val tests = listOf(
                 navigationVersion = "2.1.0",
             ),
         )
-        seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
+        createVersionsMd("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
 
         // Expected: Navigation advances to 2.1.0 in Stable while Latest retains the prerelease.
@@ -173,7 +173,7 @@ val tests = listOf(
                 navigationVersion = "2.1.0",
             ),
         )
-        seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
+        createVersionsMd("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
         val firstChangelog = changelogFile.readText()
         val firstVersions = versionsFile.readText()
@@ -318,7 +318,7 @@ class TestFixture {
         fixtureFolder.deleteRecursively()
     }
 
-    fun seedVersions(
+    fun createVersionsMd(
         stablePlugin: String,
         stableCompose: String,
         stableNavigation: String,
