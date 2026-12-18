@@ -204,6 +204,73 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun proguardLibraryRulesAfterJarRename(): Unit =
+        with(testProject("application/proguardLibraryRules")) {
+            gradle(":lib:jar")
+
+            file("libs").mkdirs()
+            file("lib/build/libs/lib.jar").copyTo(file("libs/lib.jar"))
+
+            file("build.gradle").modify {
+                it.replace(
+                    """implementation project(":lib")""",
+                    """implementation files("libs/lib.jar")"""
+                )
+            }
+            file("build.gradle").appendOnNewLine(
+                """
+                compose.desktop.application.buildTypes.release.proguard {
+                    applyLibraryRules.set(true)
+                    keepRules { ignoreFromJars("lib.jar") }
+                }
+                """.trimIndent()
+            )
+
+            fun keptClassExists(): Boolean =
+                file("build/compose/tmp/main-release/proguard").walk()
+                    .filter { it.isFile && it.name.endsWith(".jar") }
+                    .any { jar ->
+                        ZipFile(jar).use { it.getEntry("lib/KeptByLibraryRule.class") != null }
+                    }
+
+            gradle(":proguardReleaseJars").checks {
+                check.taskSuccessful(":proguardReleaseJars")
+                assertFalse(keptClassExists())
+            }
+
+            assertTrue(file("libs/lib.jar").renameTo(file("libs/other.jar")))
+            file("build.gradle").modify {
+                it.replace("libs/lib.jar", "libs/other.jar")
+            }
+
+            gradle(":proguardReleaseJars").checks {
+                check.taskSuccessful(":proguardReleaseJars")
+                assertTrue(keptClassExists())
+            }
+
+            // Renaming a jar doesn't matter if it's not matched by `ignoreFromJars` either way
+            assertTrue(file("libs/other.jar").renameTo(file("libs/another.jar")))
+            file("build.gradle").modify {
+                it.replace("libs/other.jar", "libs/another.jar")
+            }
+
+            gradle(":proguardReleaseJars").checks {
+                check.taskUpToDate(":proguardReleaseJars")
+            }
+
+            // The jar is matched again
+            assertTrue(file("libs/another.jar").renameTo(file("libs/lib.jar")))
+            file("build.gradle").modify {
+                it.replace("libs/another.jar", "libs/lib.jar")
+            }
+
+            gradle(":proguardReleaseJars").checks {
+                check.taskSuccessful(":proguardReleaseJars")
+                assertFalse(keptClassExists())
+            }
+        }
+
+    @Test
     fun proguardLibraryRules(): Unit = with(testProject("application/proguardLibraryRules")) {
         fun proguardedClasses(): Set<String> =
             file("build/compose/tmp/main-release/proguard").walk()

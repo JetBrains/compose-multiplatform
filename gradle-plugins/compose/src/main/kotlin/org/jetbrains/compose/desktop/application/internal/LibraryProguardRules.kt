@@ -96,9 +96,7 @@ internal class LibraryRulesExclusions(
     private val ignoreFromProjects: Set<String> = emptySet(),
     ignoreFromJars: Set<String> = emptySet(),
 ) {
-    private val jarFileNameMatchers = ignoreFromJars.associateWith {
-        FileSystems.getDefault().getPathMatcher("glob:$it")
-    }
+    private val jarFileNameMatchers = ignoreFromJars.associateWith(::jarFileNameMatcher)
     private val usedIgnoreFrom = HashSet<String>()
     private val usedIgnoreFromProjects = HashSet<String>()
     private val usedIgnoreFromJars = HashSet<String>()
@@ -122,7 +120,7 @@ internal class LibraryRulesExclusions(
             usedIgnoreFromProjects.add(libraryId)
             return "ignoreFromProject(\"$libraryId\")"
         }
-        val pattern = jarFileNameMatchers.entries.firstOrNull { (_, matcher) -> matcher.matches(Path.of(jarFileName)) }?.key
+        val pattern = jarFileNameMatchers.entries.firstOrNull { (_, matcher) -> matcher(jarFileName) }?.key
         if (pattern != null) {
             usedIgnoreFromJars.add(pattern)
             return "ignoreFromJars(\"$pattern\")"
@@ -174,6 +172,14 @@ internal class LibraryRulesExclusions(
             addAll(unusedIgnoreFromJars)
         }
     }
+}
+
+/**
+ * Returns a function that checks whether a jar file name matches the glob [pattern].
+ */
+internal fun jarFileNameMatcher(pattern: String): (String) -> Boolean {
+    val matcher = FileSystems.getDefault().getPathMatcher("glob:$pattern")
+    return { jarFileName -> matcher.matches(Path.of(jarFileName)) }
 }
 
 /**

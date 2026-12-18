@@ -85,6 +85,25 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
     val ignoreLibraryRulesFromJars: SetProperty<String> = objects.setProperty(String::class.java)
 
     /**
+     * The library jars matched by [ignoreLibraryRulesFromJars].
+     * They need to be tracked separately from [inputFiles], because [Classpath] inputs ignore the names of jars,
+     * so renaming a jar wouldn't be detected, even if it changes whether the jar is matched.
+     */
+    @get:InputFiles
+    @get:Classpath
+    internal val jarsMatchedByIgnoreLibraryRules: FileCollection
+        get() {
+            val matchers = if (applyLibraryRules.getOrElse(false)) {
+                ignoreLibraryRulesFromJars.get().map(::jarFileNameMatcher)
+            } else {
+                emptyList()
+            }
+            return inputFiles.filter { file ->
+                matchers.any { matches -> matches(file.name) } && file != mainJar.ioFile
+            }
+        }
+
+    /**
      * Whether the rules bundled in all the external libraries are not applied.
      */
     @get:Optional
