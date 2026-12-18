@@ -144,9 +144,7 @@ _Changes since 1.13.0_
 
 `org.jetbrains.compose` version `1.14.0-alpha01`
 
-### Released libraries
-
-See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)
+### Libraries
 
 | Library group | Coordinates | Based on Jetpack |
 |---------------|-------------|------------------|
