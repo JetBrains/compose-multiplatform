@@ -12,6 +12,8 @@
  * v1.7.0..v1.7.1+dev555 - the range of tag/branches for the changelog
  *
  * It modifies CHANGELOG.md and adds new changes between the last version in CHANGELOG.md and the specified version.
+ * It also updates the Stable and Latest sections in VERSIONS.md.
+ * Pass --testFolder=folder to read fixtures from and write generated files to that folder.
  *
  * Changelog entries are generated from reading Release Notes in GitHub PR's.
  *
@@ -21,6 +23,7 @@
  * ```
  * kotlin changelog.main.kts action=checkPr prDescription.txt
  * ```
+ * Run the offline changelog tests with `kotlin changelog.test.main.kts`.
  *
  * compose-multiplatform - name of the GitHub repo
  * 5202 - PR number
@@ -57,7 +60,12 @@ import kotlin.system.exitProcess
 
 val scriptDir = getScriptPathFromArgs().parentFile
 
-val changelogFile = scriptDir.parentFile.parentFile.resolve("CHANGELOG.md")
+val projectDir = scriptDir.parentFile.parentFile
+val testFolder = args.firstOrNull { it.startsWith("--testFolder=") }
+    ?.substringAfter("=")
+    ?.let(::File)
+val changelogFile = testFolder?.resolve("CHANGELOG.md") ?: projectDir.resolve("CHANGELOG.md")
+val versionsFile = testFolder?.resolve("VERSIONS.md") ?: projectDir.resolve("VERSIONS.md")
 val prFormatFile = scriptDir.resolve("PR_FORMAT.md")
 val prFormatLink = "https://github.com/JetBrains/compose-multiplatform/blob/master/tools/changelog/PR_FORMAT.md"
 val youTrackLinkRegex = Regex("""\byoutrack\.jetbrains\.com(?![a-z0-9.-])""", RegexOption.IGNORE_CASE)
@@ -71,9 +79,7 @@ val argsKeyToValue = args
 
 val token = argsKeyToValue["token"]
 
-val teamcityConfigRepo = "ssh://git@git.jetbrains.team/ui/compose-teamcity-config.git"
-val libraryKtPath = ".teamcity/compose/Library.kt"
-val localLibraryKtPath = scriptDir.parentFile.parentFile.resolve(".teamcity/src/compose/Library.kt")
+val libraryKtPath = ".teamcity/src/compose/Library.kt"
 
 // Parse sections from [PR_FORMAT.md]
 fun parseSections(title: String) = prFormatFile
@@ -125,6 +131,11 @@ val libraryRows = listOf(
     LibraryRow("Savedstate", "org.jetbrains.androidx.savedstate:savedstate*", "SAVEDSTATE", "savedstate", "savedstate"),
     LibraryRow("WindowManager Core", "org.jetbrains.androidx.window:window-core", null, "window", "window", jetpackTitle = "WindowManager"),
 )
+
+fun formatLibraryTableRow(row: LibraryRow, version: String, redirectVersion: String): String {
+    val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#$redirectVersion"
+    return "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
+}
 
 println()
 
@@ -186,26 +197,20 @@ fun generateChangelog() {
         previousVersion = previousVersionInChangelog
     }
 
-    val previouslyPublished = parsePublishedLibraries(previousChangelog)
-
     /**
-     * Format a single row of the `### Libraries` table.
+     * Format a row of the `### Released libraries` table from the current release's publishing versions.
      */
-    fun formatLibraryRow(row: LibraryRow): String {
-        fun placeholder(what: String) = "PLACEHOLDER".also {
-            println("Can't find $what for '${row.title}'. Using PLACEHOLDER")
-        }
+    fun publishedLibrary(row: LibraryRow): PublishedLibrary? {
+        val libraryKey = row.libraryKey ?: return null
+        val version = androidxLibToVersion[libraryKey] ?: return null
+        val redirectVersion = androidxLibToRedirectionVersion[row.redirectKey]
+            ?: error("Can't find redirection version for '${row.title}' in $versionCommit")
 
-        val publishedVersion = row.libraryKey?.let(androidxLibToVersion::get)
-        val version = publishedVersion
-            ?: previouslyPublished[row.title]?.version
-            ?: placeholder("a version")
-        val redirectVersion = publishedVersion?.let { androidxLibToRedirectionVersion[row.redirectKey] }
-            ?: previouslyPublished[row.title]?.redirectVersion
-            ?: placeholder("a redirection version")
+        return PublishedLibrary(version, redirectVersion)
+    }
 
-        val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#$redirectVersion"
-        return "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
+    fun formatLibraryRow(row: LibraryRow): String? = publishedLibrary(row)?.let {
+        formatLibraryTableRow(row, it.version, it.redirectVersion)
     }
 
     fun getChangelog(firstCommit: String, lastCommit: String, firstVersion: String, lastVersion: String): String {
@@ -254,11 +259,14 @@ fun generateChangelog() {
             appendLine()
             appendLine("`org.jetbrains.compose` version `$versionCompose`")
             appendLine()
-            appendLine("### Libraries")
+            appendLine("### Released libraries")
+            appendLine()
+            appendLine("> [!NOTE]")
+            appendLine("> See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)")
             appendLine()
             appendLine("| Library group | Coordinates | Based on Jetpack |")
             appendLine("|---------------|-------------|------------------|")
-            libraryRows.forEach { appendLine(formatLibraryRow(it)) }
+            libraryRows.forEach { row -> formatLibraryRow(row)?.let { appendLine(it) } }
             appendLine()
             appendLine("---")
             appendLine()
@@ -289,8 +297,41 @@ fun generateChangelog() {
         newChangelog + previousChangelog
     )
 
+    val versionsData = parseVersionsData()
+    val current = VersionIndex(
+        pluginVersion = versionCompose,
+        libraries = libraryRows.mapNotNull { row ->
+            publishedLibrary(row)?.let { row.title to it }
+        }.toMap(),
+    )
+    val latest = newerVersionIndex(
+        versionIndexWithMissingLibraries(versionsData.latest, versionsData.stable),
+        current,
+    )
+    val stable = newerVersionIndex(
+        versionIndexWithMissingLibraries(versionsData.stable, versionsData.latest, stableOnly = true),
+        current,
+        stableOnly = true,
+    )
+
+    versionsFile.writeText(buildString {
+        listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->
+            if (index > 0) appendLine()
+            appendLine("# $heading")
+            appendLine()
+            versionIndex.pluginVersion?.let { appendLine("`org.jetbrains.compose` version `$it`") }
+            appendLine()
+            appendLine("| Library group | Coordinates | Based on Jetpack |")
+            appendLine("|---------------|-------------|------------------|")
+            libraryRows.forEach { row ->
+                val published = versionIndex.libraries[row.title] ?: return@forEach
+                appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion))
+            }
+        }
+    })
+
     println()
-    println("CHANGELOG.md changed")
+    println("CHANGELOG.md and VERSIONS.md changed")
 }
 
 fun checkPr() {
@@ -445,10 +486,13 @@ fun extractReleaseNotes(body: String?, prNumber: Int, prLink: String): ReleaseNo
  *        JetBrains/compose-multiplatform-core
  */
 fun entriesForRepo(repo: String, firstCommit: String, lastCommit: String): List<ChangelogEntry> {
-    val pulls = (1..10)
-        .flatMap {
+    val pulls = if (testFolder != null) {
+        Gson().fromJson(testFolder.resolve("pull-requests/$repo.json").readText(), Array<GitHubPullEntry>::class.java).toList()
+    } else {
+        (1..10).flatMap {
             requestJson<Array<GitHubPullEntry>>("https://api.github.com/repos/$repo/pulls?state=closed&per_page=100&page=$it").toList()
         }
+    }
 
     val shaToPull = pulls.associateBy { it.mergeCommitSha }
     val numberToPull = pulls.associateBy { it.number }
@@ -515,25 +559,13 @@ fun androidxLibToRedirectionVersion(commit: String): Map<String, String> {
  * Libraries from `excludedLibraries` are absent in the result
  *
  * Example
- * https://jetbrains.team/p/ui/repositories/compose-teamcity-config/files/8f8408ccd05a9188895969b1fa0243050716baad/.teamcity/compose/Library.kt?tab=source&line=37&lines-count=1
+ * https://github.com/JetBrains/compose-multiplatform/blob/master/.teamcity/src/compose/Library.kt
  * Library.CORE_BUNDLE -> "1.1.0-alpha01"
  */
 fun androidxLibToVersion(commit: String): Map<String, String> {
-    val libraryKt = try {
-        spaceContentOf(teamcityConfigRepo, libraryKtPath, commit)
-    } catch (e: Exception) {
-        try {
-            localLibraryKtPath.readText()
-        } catch (e: Exception) {
-            throw IllegalStateException(
-                "Can't read $libraryKtPath from $teamcityConfigRepo for $commit. Either $commit doesn't exist there," +
-                    " or you need to register your ssh key in https://jetbrains.team/m/me/authentication?tab=GitKeys",
-                e
-            )
-        }
-    }
+    val libraryKt = githubContentOf("JetBrains/compose-multiplatform", libraryKtPath, commit)
     check(libraryKt.isNotBlank()) {
-        "$libraryKtPath in $teamcityConfigRepo for $commit is empty"
+        "$libraryKtPath in compose-multiplatform for $commit is empty"
     }
 
     val publishingVersions = libraryKt
@@ -563,46 +595,108 @@ fun excludedLibraries(libraryKt: String, commit: String): Set<String> {
 }
 
 /**
- * The state of a library in the release it was published in, parsed from the `### Libraries` table
+ * A published library version and its corresponding Jetpack version in the version index.
  */
 data class PublishedLibrary(
     val version: String,
     val redirectVersion: String,
 )
 
-/**
- * Parse the `### Libraries` table of the latest release in [changelog], keyed by the first column.
- *
- * A parsed line looks like:
- * ```
- * | Runtime | `org.jetbrains.compose.runtime:runtime*:1.12.0-beta03` | [Runtime 1.12.0-beta02](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.0-beta02) |
- * ```
- */
-fun parsePublishedLibraries(changelog: String): Map<String, PublishedLibrary> {
+data class VersionIndex(
+    val pluginVersion: String? = null,
+    val libraries: Map<String, PublishedLibrary> = emptyMap(),
+)
+
+data class VersionsData(val stable: VersionIndex, val latest: VersionIndex)
+
+fun parseVersionsData(): VersionsData {
+    val markdown = versionsFile.takeIf { it.exists() }?.readText().orEmpty()
+    fun versionsSection(heading: String) = "\n$markdown"
+        .substringAfter("\n# $heading\n", "")
+        .substringBefore("\n# ")
+
+    return VersionsData(
+        stable = parseVersionIndex(versionsSection("Stable")),
+        latest = parseVersionIndex(versionsSection("Latest")),
+    )
+}
+
+fun parseVersionIndex(markdown: String): VersionIndex {
+    val pluginVersion = Regex("`org\\.jetbrains\\.compose` version `([^`]+)`")
+        .findAll(markdown)
+        .map { it.groupValues[1] }
+        .maxWithOrNull { first, second -> compareVersions(first, second) }
     val versionRegex = Regex("`[^`]*:([^:`]+)`")
     val redirectVersionRegex = Regex("#([^)#]+)\\)")
-    val result = mutableMapOf<String, PublishedLibrary>()
+    val libraries = mutableMapOf<String, PublishedLibrary>()
 
-    for (line in changelog.lineSequence()) {
+    for (line in markdown.lineSequence()) {
         if (!line.startsWith("| ")) continue
         val title = line.removePrefix("|").substringBefore("|").trim()
         val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
         val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
-        result.putIfAbsent(title, PublishedLibrary(version, redirectVersion))
+        val previous = libraries[title]
+        if (previous == null || compareVersions(version, previous.version) > 0) {
+            libraries[title] = PublishedLibrary(version, redirectVersion)
+        }
     }
 
-    return result
+    return VersionIndex(pluginVersion, libraries)
+}
+
+fun newerVersionIndex(base: VersionIndex, update: VersionIndex, stableOnly: Boolean = false): VersionIndex {
+    val updatePluginVersion = update.pluginVersion?.takeUnless { stableOnly && it.contains("-") }
+    val pluginVersion = when {
+        base.pluginVersion == null -> updatePluginVersion
+        updatePluginVersion == null || compareVersions(updatePluginVersion, base.pluginVersion) <= 0 -> base.pluginVersion
+        else -> updatePluginVersion
+    }
+    val libraries = base.libraries.toMutableMap()
+    for ((title, published) in update.libraries) {
+        if (stableOnly && published.version.contains("-")) continue
+        val previous = libraries[title]
+        if (previous == null || compareVersions(published.version, previous.version) > 0) {
+            libraries[title] = published
+        }
+    }
+    return VersionIndex(pluginVersion, libraries)
+}
+
+fun versionIndexWithMissingLibraries(base: VersionIndex, fallback: VersionIndex, stableOnly: Boolean = false) =
+    base.copy(libraries = fallback.libraries.filter { (title, library) ->
+        title !in base.libraries && (!stableOnly || !library.version.contains("-"))
+    } + base.libraries)
+
+fun compareVersions(first: String, second: String): Int {
+    val versionRegex = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
+    fun parse(version: String): MatchResult = versionRegex.matchEntire(version)
+        ?: error("Invalid semantic version: $version")
+
+    val firstParts = parse(first)
+    val secondParts = parse(second)
+    for (index in 1..3) {
+        val firstPart = firstParts.groups[index]!!.value.toBigInteger()
+        val secondPart = secondParts.groups[index]!!.value.toBigInteger()
+        val coreResult = firstPart.compareTo(secondPart)
+        if (coreResult != 0) return coreResult
+    }
+
+    val firstSuffix = firstParts.groups[4]?.value
+    val secondSuffix = secondParts.groups[4]?.value
+    return when {
+        firstSuffix == secondSuffix -> 0
+        firstSuffix == null -> 1
+        secondSuffix == null -> -1
+        else -> firstSuffix.compareTo(secondSuffix)
+    }
 }
 
 fun githubContentOf(repo: String, path: String, commit: String): String {
+    if (testFolder != null) {
+        return testFolder.resolve("versions/$commit/$path").readText()
+    }
     val commitEncoded = URLEncoder.encode(commit, UTF_8)
     return requestPlain("https://raw.githubusercontent.com/$repo/$commitEncoded/$path")
-}
-
-fun spaceContentOf(repoUrl: String, path: String, tagName: String): String {
-    return pipeProcess("git archive --remote=$repoUrl $tagName $path")
-        .pipeTo("tar -xO $path")
-        .readText()
 }
 
 /**
@@ -619,6 +713,12 @@ fun gitLogShas(folder: File, firstCommit: String, lastCommit: String, additional
  * Clone or fetch GitHub repo into [result] folder
  */
 fun githubClone(repo: String): File {
+    if (testFolder != null) {
+        return testFolder.resolve("repositories/$repo").also {
+            check(it.exists()) { "Can't find test repository for $repo in $testFolder" }
+        }
+    }
+
     val url = "https://github.com/$repo"
     val folder = scriptDir.resolve("build/github/$repo")
     val absolutePath = folder.absolutePath
@@ -711,14 +811,6 @@ fun pipeProcess(command: String) = ProcessBuilder(command.split(" "))
     .redirectOutput(Redirect.PIPE)
     .redirectError(Redirect.PIPE)
     .start()!!
-
-fun Process.pipeTo(command: String): Process = pipeProcess(command).also {
-    inputStream.use { input ->
-        it.outputStream.use { out ->
-            input.copyTo(out)
-        }
-    }
-}
 
 fun Process.waitAndCheck() {
     val exitCode = waitFor()
