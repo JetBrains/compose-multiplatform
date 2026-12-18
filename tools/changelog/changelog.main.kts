@@ -12,7 +12,7 @@
  * v1.7.0..v1.7.1+dev555 - the range of tag/branches for the changelog
  *
  * It modifies CHANGELOG.md and adds new changes between the last version in CHANGELOG.md and the specified version.
- * It also updates VERSIONS.md with the latest known version of each library.
+ * It also updates the Stable and Latest sections in VERSIONS.md.
  * Pass --testFolder=folder to read fixtures from and write generated files to that folder.
  *
  * Changelog entries are generated from reading Release Notes in GitHub PR's.
@@ -288,7 +288,13 @@ fun generateChangelog() {
     changelogFile.writeText(
         newChangelog + previousChangelog
     )
-    versionsFile.writeText(generateVersionsMarkdown(newChangelog + previousChangelog))
+    versionsFile.writeText(
+        generateVersionsMarkdown(
+            newChangelog,
+            versionsFile.takeIf { it.exists() }?.readText().orEmpty(),
+            previousChangelog
+        )
+    )
 
     println()
     println("CHANGELOG.md and VERSIONS.md changed")
@@ -590,7 +596,7 @@ data class PublishedLibrary(
  * | Runtime | `org.jetbrains.compose.runtime:runtime*:1.12.0-beta03` | [Runtime 1.12.0-beta02](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.0-beta02) |
  * ```
  */
-fun parsePublishedLibraries(changelog: String): Map<String, PublishedLibrary> {
+fun parsePublishedLibraries(changelog: String, stableOnly: Boolean = false): Map<String, PublishedLibrary> {
     val versionRegex = Regex("`[^`]*:([^:`]+)`")
     val redirectVersionRegex = Regex("#([^)#]+)\\)")
     val result = mutableMapOf<String, PublishedLibrary>()
@@ -599,6 +605,7 @@ fun parsePublishedLibraries(changelog: String): Map<String, PublishedLibrary> {
         if (!line.startsWith("| ")) continue
         val title = line.removePrefix("|").substringBefore("|").trim()
         val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
+        if (stableOnly && version.contains("-")) continue
         val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
         val previous = result[title]
         if (previous == null || compareVersions(version, previous.version) > 0) {
@@ -612,33 +619,81 @@ fun parsePublishedLibraries(changelog: String): Map<String, PublishedLibrary> {
 fun formatLibraryTableRow(row: LibraryRow, version: String, redirectVersion: String, jetpackLink: String): String =
     "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
 
-fun generateVersionsMarkdown(changelog: String): String {
+data class VersionIndex(
+    val pluginVersion: String? = null,
+    val libraries: Map<String, PublishedLibrary> = emptyMap(),
+)
+
+fun versionsSection(markdown: String, heading: String): String? {
+    val sectionStart = markdown.indexOf("# $heading\n")
+    if (sectionStart < 0) return null
+    val contentStart = sectionStart + "# $heading\n".length
+    val nextSectionStart = Regex("(?m)^# ").find(markdown, contentStart)?.range?.first ?: markdown.length
+    return markdown.substring(contentStart, nextSectionStart)
+}
+
+fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionIndex {
     val pluginVersion = Regex("`org\\.jetbrains\\.compose` version `([^`]+)`")
-        .findAll(changelog)
+        .findAll(markdown)
         .map { it.groupValues[1] }
+        .filter { !stableOnly || !it.contains("-") }
         .maxWithOrNull { first, second -> compareVersions(first, second) }
-        ?: error("Can't find the Compose Gradle plugin version in CHANGELOG.md")
-    val publishedLibraries = parsePublishedLibraries(changelog)
+    return VersionIndex(pluginVersion, parsePublishedLibraries(markdown, stableOnly))
+}
+
+fun newerVersionIndex(base: VersionIndex, update: VersionIndex): VersionIndex {
+    val pluginVersion = when {
+        base.pluginVersion == null -> update.pluginVersion
+        update.pluginVersion == null || compareVersions(update.pluginVersion, base.pluginVersion) <= 0 -> base.pluginVersion
+        else -> update.pluginVersion
+    }
+    val libraries = base.libraries.toMutableMap()
+    for ((title, published) in update.libraries) {
+        val previous = libraries[title]
+        if (previous == null || compareVersions(published.version, previous.version) > 0) {
+            libraries[title] = published
+        }
+    }
+    return VersionIndex(pluginVersion, libraries)
+}
+
+fun generateVersionsMarkdown(release: String, existingVersions: String, historicalChangelog: String): String {
+    val hasVersionSections = versionsSection(existingVersions, "Stable") != null ||
+            versionsSection(existingVersions, "Latest") != null
+    val legacyLatest = if (hasVersionSections) VersionIndex() else parseVersionIndex(existingVersions)
+    val historicalLatest = parseVersionIndex(historicalChangelog)
+    val historicalStable = parseVersionIndex(historicalChangelog, stableOnly = true)
+    val existingStable = versionsSection(existingVersions, "Stable")?.let(::parseVersionIndex)
+    val existingLatest = versionsSection(existingVersions, "Latest")?.let(::parseVersionIndex)
+
+    var stable = existingStable ?: historicalStable
+    var latest = existingLatest ?: newerVersionIndex(legacyLatest, historicalLatest)
+    val current = parseVersionIndex(release)
+    latest = newerVersionIndex(latest, current)
+    val currentStable = current.copy(
+        pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
+        libraries = current.libraries.filterValues { !it.version.contains("-") }
+    )
+    stable = newerVersionIndex(stable, currentStable)
 
     return buildString {
-        appendLine("# Compose Multiplatform versions")
-        appendLine()
-        appendLine("This file is generated by [the changelog script](tools/changelog/changelog.main.kts).")
-        appendLine()
-        appendLine("## Gradle plugin")
-        appendLine()
-        appendLine("`org.jetbrains.compose` version `$pluginVersion`")
-        appendLine()
-        appendLine("## Libraries")
-        appendLine()
-        appendLine("| Library group | Coordinates | Based on Jetpack |")
-        appendLine("|---------------|-------------|------------------|")
-
-        libraryRows.forEach { row ->
-            val published = publishedLibraries[row.title] ?: return@forEach
-            val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#${published.redirectVersion}"
-            appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion, jetpackLink))
+        fun appendIndex(heading: String, index: VersionIndex) {
+            appendLine("# $heading")
+            appendLine()
+            index.pluginVersion?.let { appendLine("`org.jetbrains.compose` version `$it`") }
+            appendLine()
+            appendLine("| Library group | Coordinates | Based on Jetpack |")
+            appendLine("|---------------|-------------|------------------|")
+            libraryRows.forEach { row ->
+                val published = index.libraries[row.title] ?: return@forEach
+                val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#${published.redirectVersion}"
+                appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion, jetpackLink))
+            }
+            appendLine()
         }
+
+        appendIndex("Stable", stable)
+        appendIndex("Latest", latest)
     }
 }
 

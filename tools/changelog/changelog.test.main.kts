@@ -1,7 +1,84 @@
 import java.io.File
 import java.nio.file.Files
 
-// Fixtures live under testFolder: CHANGELOG.md, pull-requests/<repo>.json, repositories/<repo>, and versions/<commit>/.
+// Tests
+
+fun testPrereleaseUpdatesLatestOnly() {
+    // State: VERSIONS.md is missing; history has only stable 1.0.0 versions.
+    runChangelog("v1.0.0", "v1.1.0-alpha01")
+
+    val release = changelogFile.readText().substringBefore("\n# 1.0.0")
+    val stable = section("Stable")
+    val latest = section("Latest")
+    // Expected: release notes include only published libraries; prerelease plugin/runtime advance Latest.
+    check("### Released libraries" in release)
+    check("v1.1.0-alpha01 change" in release && "v1.1.0-alpha01 release feature" in release)
+    check("| Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0-alpha01` |" in release)
+    check("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` |" in release)
+    check("| Material3 |" !in release && "| Lifecycle |" !in release && "| WindowManager Core |" !in release)
+
+    // Expected: stable Navigation advances both sections.
+    check("version `1.0.0`" in stable && "runtime*:1.0.0" in stable)
+    check("version `1.1.0-alpha01`" in latest && "runtime*:1.1.0-alpha01" in latest)
+    check("navigation-*:2.0.0" in stable && "navigation-*:2.0.0" in latest)
+    check("This file is generated" !in versionsFile.readText())
+}
+
+fun testNewerStableUpdatesBothSections() {
+    // State: the old index has Latest 1.1.0-alpha01; history provides Stable 1.0.0.
+    versionsFile.writeText(
+        """
+            `org.jetbrains.compose` version `1.1.0-alpha01`
+
+            | Library group | Coordinates | Based on Jetpack |
+            |---------------|-------------|------------------|
+            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0-alpha01` | [Runtime 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.1.0-alpha01) |
+            | Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` | [Navigation 2.0.0](https://developer.android.com/jetpack/androidx/releases/navigation#2.0.0) |
+        """.trimIndent()
+    )
+    runChangelog("v1.1.0-alpha01", "v1.2.0")
+
+    val stable = section("Stable")
+    val latest = section("Latest")
+    // Expected: stable plugin/runtime replace both sections; the Navigation prerelease stays Latest only.
+    check("version `1.2.0`" in stable && "runtime*:1.2.0" in stable)
+    check("version `1.2.0`" in latest && "runtime*:1.2.0" in latest)
+    check("navigation-*:2.0.0" in stable && "navigation-*:2.2.0-alpha01" in latest)
+}
+
+fun testOlderStableHotfixAdvancesStableWithoutReplacingLatest() {
+    // State: Navigation Latest is 2.2.0-alpha01; Stable is 2.0.0.
+    runChangelog("v1.2.0", "v1.0.1")
+
+    val stable = section("Stable")
+    val latest = section("Latest")
+    // Expected: Navigation stable hotfix advances Stable only; older plugin/runtime versions are retained.
+    check("version `1.2.0`" in stable && "version `1.2.0`" in latest)
+    check("runtime*:1.2.0" in stable && "runtime*:1.2.0" in latest)
+    check("navigation-*:2.1.0" in stable && "navigation-*:2.2.0-alpha01" in latest)
+}
+
+fun testRerunningReleaseIsIdempotent() {
+    // State: the hotfix release has already been generated.
+    val previousVersions = versionsFile.readText()
+    runChangelog("v1.2.0", "v1.0.1")
+
+    // Expected: one changelog entry for the release and no versions-index changes.
+    check(changelogFile.readText().lines().count { it.startsWith("# 1.0.1 ") } == 1)
+    check(versionsFile.readText() == previousVersions)
+}
+
+fun testMissingFixtureFailsWithoutNetworkFallback() {
+    // State: the core repository's pull-request fixture is missing.
+    fixtureFolder.resolve("pull-requests/$coreRepo.json").delete()
+    val output = runChangelog("v1.2.0", "v1.0.1", expectSuccess = false)
+
+    // Expected: the run fails from its fixture and never requests or clones a remote resource.
+    check("Request https://" !in output && "Cloning https://" !in output)
+}
+
+// Test framework
+
 val scriptFile = System.getProperty("sun.java.command")
     .split(" ")
     .first { it.endsWith(".kts") }
@@ -9,6 +86,14 @@ val scriptFile = System.getProperty("sun.java.command")
     .canonicalFile
 val changelogScript = scriptFile.parentFile.resolve("changelog.main.kts")
 val fixtureFolder = Files.createTempDirectory(scriptFile.parentFile.toPath(), "test-fixtures-").toFile()
+val coreRepo = "JetBrains/compose-multiplatform-core"
+val composeRepo = "JetBrains/compose-multiplatform"
+val changelogFile = fixtureFolder.resolve("CHANGELOG.md")
+val versionsFile = fixtureFolder.resolve("VERSIONS.md")
+
+fun section(heading: String): String = versionsFile.readText()
+    .substringAfter("# $heading\n")
+    .substringBefore("\n# ")
 
 fun runGit(folder: File, vararg arguments: String): String {
     val process = ProcessBuilder(listOf("git") + arguments)
@@ -20,21 +105,29 @@ fun runGit(folder: File, vararg arguments: String): String {
     return output.trim()
 }
 
-fun createRepository(repo: String): String {
+fun createRepository(repo: String): Map<String, String> {
     val folder = fixtureFolder.resolve("repositories/$repo").apply { mkdirs() }
     runGit(folder, "init")
     runGit(folder, "config", "user.name", "Changelog test")
     runGit(folder, "config", "user.email", "changelog-test@example.com")
-    folder.resolve("history.txt").writeText("previous\n")
+    folder.resolve("history.txt").writeText("initial\n")
     runGit(folder, "add", ".")
-    runGit(folder, "commit", "-m", "previous release")
+    runGit(folder, "commit", "-m", "initial release")
+
+    val commits = mutableMapOf<String, String>()
+    fun release(tag: String): String {
+        folder.resolve("history.txt").appendText("$tag\n")
+        runGit(folder, "add", ".")
+        runGit(folder, "commit", "-m", "$tag release")
+        runGit(folder, "tag", tag)
+        return runGit(folder, "rev-parse", "HEAD").also { commits[tag] = it }
+    }
     runGit(folder, "tag", "v1.0.0")
-    folder.resolve("history.txt").appendText("released\n")
-    runGit(folder, "add", ".")
-    runGit(folder, "commit", "-m", "current release")
-    val mergeCommit = runGit(folder, "rev-parse", "HEAD")
-    runGit(folder, "tag", "v1.1.0")
-    return mergeCommit
+    commits["v1.0.0"] = runGit(folder, "rev-parse", "HEAD")
+    release("v1.1.0-alpha01")
+    release("v1.2.0")
+    release("v1.0.1")
+    return commits
 }
 
 fun jsonString(value: String) = "\"" + value
@@ -42,19 +135,22 @@ fun jsonString(value: String) = "\"" + value
     .replace("\"", "\\\"")
     .replace("\n", "\\n") + "\""
 
-fun writePullRequest(repo: String, number: Int, mergeCommit: String, title: String, change: String) {
-    val pull = """
-        [{
-          "html_url": ${jsonString("https://github.com/$repo/pull/$number")},
-          "number": $number,
-          "title": ${jsonString(title)},
-          "body": ${jsonString("## Release Notes\n### Features - Desktop\n- $change")},
-          "merge_commit_sha": ${jsonString(mergeCommit)}
-        }]
-    """.trimIndent()
+fun writePullRequests(repo: String, commits: Map<String, String>, firstNumber: Int) {
+    val pulls = commits.entries.drop(1).mapIndexed { index, (tag, commit) ->
+        val number = firstNumber + index
+        """
+            {
+              "html_url": ${jsonString("https://github.com/$repo/pull/$number")},
+              "number": $number,
+              "title": ${jsonString("$tag change")},
+              "body": ${jsonString("## Release Notes\n### Features - Desktop\n- $tag release feature")},
+              "merge_commit_sha": ${jsonString(commit)}
+            }
+        """.trimIndent()
+    }
     fixtureFolder.resolve("pull-requests/$repo.json").apply {
         parentFile.mkdirs()
-        writeText(pull)
+        writeText(pulls.joinToString(prefix = "[\n", postfix = "\n]", separator = ",\n"))
     }
 }
 
@@ -82,11 +178,11 @@ fun writeVersions(commit: String, compose: String, navigation: String, composeRe
     )
 }
 
-fun runChangelog(expectSuccess: Boolean = true): String {
+fun runChangelog(previousTag: String, currentTag: String, expectSuccess: Boolean = true): String {
     val process = ProcessBuilder(
         "kotlin",
         changelogScript.absolutePath,
-        "v1.0.0..v1.1.0",
+        "$previousTag..$currentTag",
         "--testFolder=${fixtureFolder.absolutePath}"
     )
         .directory(scriptFile.parentFile.parentFile.parentFile)
@@ -99,15 +195,17 @@ fun runChangelog(expectSuccess: Boolean = true): String {
 }
 
 try {
-    val coreRepo = "JetBrains/compose-multiplatform-core"
-    val composeRepo = "JetBrains/compose-multiplatform"
-    val coreCommit = createRepository(coreRepo)
-    val composeCommit = createRepository(composeRepo)
-    writePullRequest(coreRepo, 101, coreCommit, "Core change", "Core release feature")
-    writePullRequest(composeRepo, 102, composeCommit, "Compose change", "Desktop release feature")
+    val coreCommits = createRepository(coreRepo)
+    val composeCommits = createRepository(composeRepo)
+    writePullRequests(coreRepo, coreCommits, 101)
+    writePullRequests(composeRepo, composeCommits, 201)
+
     writeVersions("v1.0.0", "1.0.0", "1.9.0", "1.0.0", "1.9.0")
-    writeVersions("v1.1.0", "1.1.0", "2.0.0", "1.1.0", "2.0.0")
-    fixtureFolder.resolve("CHANGELOG.md").writeText(
+    writeVersions("v1.1.0-alpha01", "1.1.0-alpha01", "2.0.0", "1.1.0-alpha01", "2.0.0")
+    writeVersions("v1.2.0", "1.2.0", "2.2.0-alpha01", "1.2.0", "2.2.0-alpha01")
+    writeVersions("v1.0.1", "1.0.1", "2.1.0", "1.0.1", "2.1.0")
+
+    changelogFile.writeText(
         """
             # 1.0.0 (October 2024)
 
@@ -127,31 +225,11 @@ try {
             ---
         """.trimIndent()
     )
-
-    runChangelog()
-    val changelogFile = fixtureFolder.resolve("CHANGELOG.md")
-    val release = changelogFile.readText().substringBefore("\n# 1.0.0")
-    check("### Released libraries" in release)
-    check("Core release feature" in release && "Desktop release feature" in release)
-    check("| Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0` |" in release)
-    check("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` |" in release)
-    check("| Material3 |" !in release && "| Lifecycle |" !in release && "| WindowManager Core |" !in release)
-
-    val versionsFile = fixtureFolder.resolve("VERSIONS.md")
-    val versions = versionsFile.readText()
-    check("org.jetbrains.compose` version `1.1.0" in versions)
-    check("runtime*:1.1.0" in versions)
-    check("navigation-*:2.0.0" in versions)
-    check("material3" !in versions)
-
-    runChangelog()
-    check(changelogFile.readText().lines().count { it.startsWith("# 1.1.0 ") } == 1)
-    check(versionsFile.readText() == versions)
-
-    fixtureFolder.resolve("pull-requests/$coreRepo.json").delete()
-    val missingFixtureOutput = runChangelog(expectSuccess = false)
-    check("Request https://" !in missingFixtureOutput && "Cloning https://" !in missingFixtureOutput)
-
+    testPrereleaseUpdatesLatestOnly()
+    testNewerStableUpdatesBothSections()
+    testOlderStableHotfixAdvancesStableWithoutReplacingLatest()
+    testRerunningReleaseIsIdempotent()
+    testMissingFixtureFailsWithoutNetworkFallback()
     println("Changelog tests passed")
 } finally {
     fixtureFolder.deleteRecursively()
