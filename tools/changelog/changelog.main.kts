@@ -656,38 +656,27 @@ fun newerVersionIndex(base: VersionIndex, update: VersionIndex, stableOnly: Bool
 }
 
 fun compareVersions(first: String, second: String): Int {
-    val semanticVersionRegex = Regex("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
-    fun parse(version: String): MatchResult = semanticVersionRegex.matchEntire(version)
+    val versionRegex = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
+    fun parse(version: String): MatchResult = versionRegex.matchEntire(version)
         ?: error("Invalid semantic version: $version")
 
     val firstParts = parse(first)
     val secondParts = parse(second)
     for (index in 1..3) {
-        val firstPart = firstParts.groups[index]?.value?.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO
-        val secondPart = secondParts.groups[index]?.value?.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO
+        val firstPart = firstParts.groups[index]!!.value.toBigInteger()
+        val secondPart = secondParts.groups[index]!!.value.toBigInteger()
         val coreResult = firstPart.compareTo(secondPart)
         if (coreResult != 0) return coreResult
     }
 
-    val firstPreRelease = firstParts.groups[4]?.value?.split('.')
-    val secondPreRelease = secondParts.groups[4]?.value?.split('.')
-    if (firstPreRelease == null) return if (secondPreRelease == null) 0 else 1
-    if (secondPreRelease == null) return -1
-
-    for (index in 0 until minOf(firstPreRelease.size, secondPreRelease.size)) {
-        val firstIdentifier = firstPreRelease[index]
-        val secondIdentifier = secondPreRelease[index]
-        val firstNumeric = firstIdentifier.toBigIntegerOrNull()
-        val secondNumeric = secondIdentifier.toBigIntegerOrNull()
-        val result = when {
-            firstNumeric != null && secondNumeric != null -> firstNumeric.compareTo(secondNumeric)
-            firstNumeric != null -> -1
-            secondNumeric != null -> 1
-            else -> firstIdentifier.compareTo(secondIdentifier)
-        }
-        if (result != 0) return result
+    val firstSuffix = firstParts.groups[4]?.value
+    val secondSuffix = secondParts.groups[4]?.value
+    return when {
+        firstSuffix == secondSuffix -> 0
+        firstSuffix == null -> 1
+        secondSuffix == null -> -1
+        else -> firstSuffix.compareTo(secondSuffix)
     }
-    return firstPreRelease.size.compareTo(secondPreRelease.size)
 }
 
 fun githubContentOf(repo: String, path: String, commit: String): String {

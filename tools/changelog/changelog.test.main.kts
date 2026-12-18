@@ -4,6 +4,32 @@ import java.nio.file.Files
 // Tests
 
 val tests = listOf(
+    test("test version index compares major minor patch and suffix") {
+        // State: Stable is 1.9.0; Latest has plugin 1.10.0-alpha01, Compose 1.10.0-alpha99, and Navigation 1.10.0-alpha01.
+        // The release publishes plugin 1.10.0, Compose 1.10.1-alpha01, and Navigation 1.10.0-beta01.
+        prepareReleases(
+            release(
+                tag = "v1.9.0",
+                pluginVersion = "1.9.0",
+                composeVersion = "1.9.0",
+                material3Version = "1.9.0",
+                navigationVersion = "1.9.0",
+            ),
+            release(
+                tag = "v1.10.0",
+                pluginVersion = "1.10.0",
+                composeVersion = "1.10.1-alpha01",
+                material3Version = "1.10.1-alpha01",
+                navigationVersion = "1.10.0-beta01",
+            ),
+        )
+        seedVersions("1.9.0", "1.9.0", "1.9.0", "1.10.0-alpha01", "1.10.0-alpha99", "1.10.0-alpha01")
+        runChangelog("v1.9.0", "v1.10.0")
+
+        // Expected: Stable advances by minor version; Latest replaces same-core prerelease with stable,
+        // advances Compose by patch, and advances Navigation by suffix.
+        check(versionsFile.readText() == versionsMarkdown("1.10.0", "1.9.0", "1.9.0", "1.10.0", "1.10.1-alpha01", "1.10.0-beta01"))
+    },
     test("test prerelease updates Latest and preserves existing Stable prereleases") {
         // State: Stable has prerelease plugin/Compose versions and an older Navigation prerelease.
         // COMPOSE publishes Runtime, UI, Foundation, and Material; NAVIGATION publishes the fifth row.
