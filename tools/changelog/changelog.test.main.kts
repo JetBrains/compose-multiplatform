@@ -11,7 +11,7 @@ val tests = listOf(
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
         // Expected: the release includes the index link and only published libraries.
         check("### Released libraries" in release)
-        check("See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)" in release)
+        check("> [!NOTE]\n> See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)" in release)
         check("v1.1.0-alpha01 change" in release && "v1.1.0-alpha01 release feature" in release)
         check("| Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0-alpha01` |" in release)
         check("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` |" in release)
