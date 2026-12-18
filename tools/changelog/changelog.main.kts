@@ -70,7 +70,6 @@ val versionsFile = testFolder?.resolve("VERSIONS.md") ?: projectDir.resolve("VER
 val prFormatFile = scriptDir.resolve("PR_FORMAT.md")
 val prFormatLink = "https://github.com/JetBrains/compose-multiplatform/blob/master/tools/changelog/PR_FORMAT.md"
 val youTrackLinkRegex = Regex("""\byoutrack\.jetbrains\.com(?![a-z0-9.-])""", RegexOption.IGNORE_CASE)
-private val semanticVersionRegex = Regex("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
 
 val argsKeyless = args
     .filter { !it.contains("=") }
@@ -682,6 +681,7 @@ fun generateVersionsMarkdown(release: String, existingVersions: String, historic
 }
 
 fun compareVersions(first: String, second: String): Int {
+    val semanticVersionRegex = Regex("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
     fun parse(version: String): MatchResult = semanticVersionRegex.matchEntire(version)
         ?: error("Invalid semantic version: $version")
 
