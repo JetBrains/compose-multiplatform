@@ -9,13 +9,29 @@ val tests = listOf(
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
-        // Expected: the release includes the index link and only published libraries.
-        check("### Released libraries" in release)
-        check("> [!NOTE]\n> See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)" in release)
-        check("v1.1.0-alpha01 change" in release && "v1.1.0-alpha01 release feature" in release)
-        check("| Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0-alpha01` |" in release)
-        check("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` |" in release)
-        check("| Material3 |" !in release && "| Lifecycle |" !in release && "| WindowManager Core |" !in release)
+        val features = release.substringAfter("## Features\n\n").substringBefore("\n## Components").trimEnd()
+        // Expected: both fixture PRs appear in the complete Features section.
+        check(features == """
+            ### Desktop
+
+            - v1.1.0-alpha01 release feature [#101](https://github.com/JetBrains/compose-multiplatform-core/pull/101)
+            - v1.1.0-alpha01 release feature [#201](https://github.com/JetBrains/compose-multiplatform/pull/201)
+        """.trimIndent())
+
+        val releasedLibraries = release.substringAfter("### Released libraries\n\n").substringBefore("\n\n---")
+        // Expected: the complete note and table contain only published library rows.
+        check(releasedLibraries == """
+            > [!NOTE]
+            > See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)
+
+            | Library group | Coordinates | Based on Jetpack |
+            |---------------|-------------|------------------|
+            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.1.0-alpha01` | [Runtime 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.1.0-alpha01) |
+            | UI | `org.jetbrains.compose.ui:ui*:1.1.0-alpha01` | [UI 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-ui#1.1.0-alpha01) |
+            | Foundation | `org.jetbrains.compose.foundation:foundation*:1.1.0-alpha01` | [Foundation 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.1.0-alpha01) |
+            | Material | `org.jetbrains.compose.material:material*:1.1.0-alpha01` | [Material 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-material#1.1.0-alpha01) |
+            | Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` | [Navigation 2.0.0](https://developer.android.com/jetpack/androidx/releases/navigation#2.0.0) |
+        """.trimIndent())
         check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
     },
     runTest("test newer stable updates both sections") {
