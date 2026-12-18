@@ -5,8 +5,8 @@ import java.nio.file.Files
 
 val tests = listOf(
     test("test version index compares major minor patch and suffix") {
-        // State: Stable is 1.9.0; Latest has plugin 1.10.0-alpha01, Compose 1.10.0-alpha99, and Navigation 1.10.0-alpha01.
-        // The release publishes plugin 1.10.0, Compose 1.10.1-alpha01, and Navigation 1.10.0-beta01.
+        // State: Stable is 1.9.0; Latest has plugin 1.10.1-alpha01, Compose 1.10.0-alpha99, and Navigation 1.10.0-alpha01.
+        // The release publishes plugin and Compose 1.10.1, and Navigation 1.10.0-beta01.
         prepareReleases(
             release(
                 tag = "v1.9.0",
@@ -16,10 +16,10 @@ val tests = listOf(
                 navigationVersion = "1.9.0",
             ),
             release(
-                tag = "v1.10.0",
-                pluginVersion = "1.10.0",
-                composeVersion = "1.10.1-alpha01",
-                material3Version = "1.10.1-alpha01",
+                tag = "v1.10.1",
+                pluginVersion = "1.10.1",
+                composeVersion = "1.10.1",
+                material3Version = "1.10.1",
                 navigationVersion = "1.10.0-beta01",
             ),
         )
@@ -39,7 +39,7 @@ val tests = listOf(
 
                 # Latest
 
-                `org.jetbrains.compose` version `1.10.0-alpha01`
+                `org.jetbrains.compose` version `1.10.1-alpha01`
 
                 | Library group | Coordinates | Based on Jetpack |
                 |---------------|-------------|------------------|
@@ -50,33 +50,33 @@ val tests = listOf(
                 | Navigation | `org.jetbrains.androidx.navigation:navigation-*:1.10.0-alpha01` | [Navigation 1.10.0-alpha01](https://developer.android.com/jetpack/androidx/releases/navigation#1.10.0-alpha01) |
             """.trimIndent() + "\n",
         )
-        runChangelog(previousTag = "v1.9.0", currentTag = "v1.10.0")
+        runChangelog(previousTag = "v1.9.0", currentTag = "v1.10.1")
 
         // Expected: Stable advances by minor version; Latest replaces same-core prerelease with stable,
         // advances Compose by patch, and advances Navigation by suffix.
         check(versionsFile.readText() == """
             # Stable
 
-            `org.jetbrains.compose` version `1.10.0`
+            `org.jetbrains.compose` version `1.10.1`
 
             | Library group | Coordinates | Based on Jetpack |
             |---------------|-------------|------------------|
-            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.9.0` | [Runtime 1.9.0](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.9.0) |
-            | UI | `org.jetbrains.compose.ui:ui*:1.9.0` | [UI 1.9.0](https://developer.android.com/jetpack/androidx/releases/compose-ui#1.9.0) |
-            | Foundation | `org.jetbrains.compose.foundation:foundation*:1.9.0` | [Foundation 1.9.0](https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.9.0) |
-            | Material | `org.jetbrains.compose.material:material*:1.9.0` | [Material 1.9.0](https://developer.android.com/jetpack/androidx/releases/compose-material#1.9.0) |
+            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.10.1` | [Runtime 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.10.1) |
+            | UI | `org.jetbrains.compose.ui:ui*:1.10.1` | [UI 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-ui#1.10.1) |
+            | Foundation | `org.jetbrains.compose.foundation:foundation*:1.10.1` | [Foundation 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.10.1) |
+            | Material | `org.jetbrains.compose.material:material*:1.10.1` | [Material 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-material#1.10.1) |
             | Navigation | `org.jetbrains.androidx.navigation:navigation-*:1.9.0` | [Navigation 1.9.0](https://developer.android.com/jetpack/androidx/releases/navigation#1.9.0) |
 
             # Latest
 
-            `org.jetbrains.compose` version `1.10.0`
+            `org.jetbrains.compose` version `1.10.1`
 
             | Library group | Coordinates | Based on Jetpack |
             |---------------|-------------|------------------|
-            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.10.1-alpha01` | [Runtime 1.10.1-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.10.1-alpha01) |
-            | UI | `org.jetbrains.compose.ui:ui*:1.10.1-alpha01` | [UI 1.10.1-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-ui#1.10.1-alpha01) |
-            | Foundation | `org.jetbrains.compose.foundation:foundation*:1.10.1-alpha01` | [Foundation 1.10.1-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.10.1-alpha01) |
-            | Material | `org.jetbrains.compose.material:material*:1.10.1-alpha01` | [Material 1.10.1-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-material#1.10.1-alpha01) |
+            | Runtime | `org.jetbrains.compose.runtime:runtime*:1.10.1` | [Runtime 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.10.1) |
+            | UI | `org.jetbrains.compose.ui:ui*:1.10.1` | [UI 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-ui#1.10.1) |
+            | Foundation | `org.jetbrains.compose.foundation:foundation*:1.10.1` | [Foundation 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.10.1) |
+            | Material | `org.jetbrains.compose.material:material*:1.10.1` | [Material 1.10.1](https://developer.android.com/jetpack/androidx/releases/compose-material#1.10.1) |
             | Navigation | `org.jetbrains.androidx.navigation:navigation-*:1.10.0-beta01` | [Navigation 1.10.0-beta01](https://developer.android.com/jetpack/androidx/releases/navigation#1.10.0-beta01) |
         """.trimIndent() + "\n")
     },
