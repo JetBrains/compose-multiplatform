@@ -297,25 +297,19 @@ fun generateChangelog() {
         newChangelog + previousChangelog
     )
 
-    val existingVersions = versionsFile.takeIf { it.exists() }?.readText().orEmpty()
-    val existingStable = versionsSection(existingVersions, "Stable")
-        ?.let { parseVersionIndex(it, stableOnly = true) }
-        ?: VersionIndex()
-    val existingLatest = versionsSection(existingVersions, "Latest")
-        ?.let { parseVersionIndex(it) }
-        ?: VersionIndex()
+    val versionsData = parseVersionsData()
     val current = VersionIndex(
         pluginVersion = versionCompose,
         libraries = libraryRows.mapNotNull { row ->
             publishedLibrary(row)?.let { row.title to it }
         }.toMap(),
     )
-    val latest = newerVersionIndex(existingLatest, current)
+    val latest = newerVersionIndex(versionsData.latest, current)
     val currentStable = VersionIndex(
         pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
         libraries = current.libraries.filterValues { !it.version.contains("-") }
     )
-    val stable = newerVersionIndex(existingStable, currentStable)
+    val stable = newerVersionIndex(versionsData.stable, currentStable)
 
     versionsFile.writeText(buildString {
         listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->
@@ -610,12 +604,18 @@ data class VersionIndex(
     val libraries: Map<String, PublishedLibrary> = emptyMap(),
 )
 
-fun versionsSection(markdown: String, heading: String): String? {
-    val sectionStart = markdown.indexOf("# $heading\n")
-    if (sectionStart < 0) return null
-    val contentStart = sectionStart + "# $heading\n".length
-    val nextSectionStart = Regex("(?m)^# ").find(markdown, contentStart)?.range?.first ?: markdown.length
-    return markdown.substring(contentStart, nextSectionStart)
+data class VersionsData(val stable: VersionIndex, val latest: VersionIndex)
+
+fun parseVersionsData(): VersionsData {
+    val markdown = versionsFile.takeIf { it.exists() }?.readText().orEmpty()
+    fun versionsSection(heading: String) = "\n$markdown"
+        .substringAfter("\n# $heading\n", "")
+        .substringBefore("\n# ")
+
+    return VersionsData(
+        stable = parseVersionIndex(versionsSection("Stable"), stableOnly = true),
+        latest = parseVersionIndex(versionsSection("Latest")),
+    )
 }
 
 fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionIndex {
