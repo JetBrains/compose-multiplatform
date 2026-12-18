@@ -37,6 +37,75 @@ val tests = listOf(
         // advances Compose by patch, and advances Navigation by suffix.
         check(versionsFile.readText() == versionsMarkdown("1.10.1", "1.10.1", "1.9.0", "1.10.1", "1.10.1", "1.10.0-beta01"))
     },
+    test("test latest adds a missing library from stable") {
+        // State: Latest has no Navigation row; the current release does not publish Navigation.
+        prepareReleases(
+            release(
+                tag = "v1.0.0",
+                pluginVersion = "1.0.0",
+                composeVersion = "1.0.0",
+                material3Version = "1.0.0",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.0.0",
+                excludedLibraries = setOf("COMPOSE_MATERIAL3", "NAVIGATION"),
+            ),
+        )
+        createVersionsMd(
+            stablePlugin = "1.0.0",
+            stableCompose = "1.0.0",
+            stableNavigation = "2.0.0",
+            latestPlugin = "1.0.0",
+            latestCompose = "1.0.0",
+            latestNavigation = null,
+        )
+        runChangelog(previousTag = "v1.0.0", currentTag = "v1.1.0-alpha01")
+
+        // Expected: Latest keeps its published Compose update and fills Navigation from Stable.
+        check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
+    },
+    test("test stable adds a missing library from latest only when stable") {
+        // State: Stable has no Navigation row; Latest has stable Navigation 2.1.0.
+        // The current release is a prerelease and does not publish Navigation.
+        prepareReleases(
+            release(
+                tag = "v1.0.0",
+                pluginVersion = "1.0.0",
+                composeVersion = "1.0.0",
+                material3Version = "1.0.0",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.2.0-alpha01",
+                excludedLibraries = setOf("COMPOSE_MATERIAL3", "NAVIGATION"),
+            ),
+        )
+        createVersionsMd(
+            stablePlugin = "1.0.0",
+            stableCompose = "1.0.0",
+            stableNavigation = null,
+            latestPlugin = "1.1.0-alpha01",
+            latestCompose = "1.1.0-alpha01",
+            latestNavigation = "2.1.0",
+        )
+        val stableRuntimeRow = "| Runtime | `org.jetbrains.compose.runtime:runtime*:1.0.0` | [Runtime 1.0.0](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.0.0) |\n"
+        versionsFile.writeText(text = versionsFile.readText().replace(stableRuntimeRow, ""))
+        runChangelog(previousTag = "v1.0.0", currentTag = "v1.1.0-alpha01")
+
+        // Expected: Stable fills Navigation from Latest, but neither the existing Runtime prerelease nor the current prerelease fills Stable Runtime.
+        val expectedVersions = versionsMarkdown("1.0.0", "1.0.0", "2.1.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.1.0")
+            .replace(stableRuntimeRow, "")
+        check(versionsFile.readText() == expectedVersions)
+    },
     test("test prerelease updates Latest and preserves existing Stable prereleases") {
         // State: Stable has prerelease plugin/Compose versions and an older Navigation prerelease.
         // COMPOSE publishes Runtime, UI, Foundation, and Material; NAVIGATION publishes the fifth row.
@@ -354,12 +423,12 @@ class TestFixture {
     }
 
     fun createVersionsMd(
-        stablePlugin: String,
-        stableCompose: String,
-        stableNavigation: String,
-        latestPlugin: String,
-        latestCompose: String,
-        latestNavigation: String,
+        stablePlugin: String?,
+        stableCompose: String?,
+        stableNavigation: String?,
+        latestPlugin: String?,
+        latestCompose: String?,
+        latestNavigation: String?,
     ) {
         versionsFile.writeText(versionsMarkdown(stablePlugin, stableCompose, stableNavigation, latestPlugin, latestCompose, latestNavigation))
     }

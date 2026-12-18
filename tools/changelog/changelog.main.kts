@@ -304,8 +304,15 @@ fun generateChangelog() {
             publishedLibrary(row)?.let { row.title to it }
         }.toMap(),
     )
-    val latest = newerVersionIndex(versionsData.latest, current)
-    val stable = newerVersionIndex(versionsData.stable, current, stableOnly = true)
+    val latest = newerVersionIndex(
+        versionIndexWithMissingLibraries(versionsData.latest, versionsData.stable),
+        current,
+    )
+    val stable = newerVersionIndex(
+        versionIndexWithMissingLibraries(versionsData.stable, versionsData.latest, stableOnly = true),
+        current,
+        stableOnly = true,
+    )
 
     versionsFile.writeText(buildString {
         listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->
@@ -654,6 +661,11 @@ fun newerVersionIndex(base: VersionIndex, update: VersionIndex, stableOnly: Bool
     }
     return VersionIndex(pluginVersion, libraries)
 }
+
+fun versionIndexWithMissingLibraries(base: VersionIndex, fallback: VersionIndex, stableOnly: Boolean = false) =
+    base.copy(libraries = fallback.libraries.filter { (title, library) ->
+        title !in base.libraries && (!stableOnly || !library.version.contains("-"))
+    } + base.libraries)
 
 fun compareVersions(first: String, second: String): Int {
     val versionRegex = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
