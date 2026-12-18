@@ -12,6 +12,7 @@
  * v1.7.0..v1.7.1+dev555 - the range of tag/branches for the changelog
  *
  * It modifies CHANGELOG.md and adds new changes between the last version in CHANGELOG.md and the specified version.
+ * It also updates VERSIONS.md with the latest known version of each library.
  *
  * Changelog entries are generated from reading Release Notes in GitHub PR's.
  *
@@ -20,6 +21,10 @@
  * https://github.com/JetBrains/compose-multiplatform/blob/master/tools/changelog/check-release-notes-github-action/action.yml)
  * ```
  * kotlin changelog.main.kts action=checkPr prDescription.txt
+ * ```
+ * Run the offline changelog tests with:
+ * ```
+ * kotlin changelog.main.kts action=test
  * ```
  *
  * compose-multiplatform - name of the GitHub repo
@@ -58,9 +63,11 @@ import kotlin.system.exitProcess
 val scriptDir = getScriptPathFromArgs().parentFile
 
 val changelogFile = scriptDir.parentFile.parentFile.resolve("CHANGELOG.md")
+val versionsFile = scriptDir.parentFile.parentFile.resolve("VERSIONS.md")
 val prFormatFile = scriptDir.resolve("PR_FORMAT.md")
 val prFormatLink = "https://github.com/JetBrains/compose-multiplatform/blob/master/tools/changelog/PR_FORMAT.md"
 val youTrackLinkRegex = Regex("""\byoutrack\.jetbrains\.com(?![a-z0-9.-])""", RegexOption.IGNORE_CASE)
+private val semanticVersionRegex = Regex("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
 
 val argsKeyless = args
     .filter { !it.contains("=") }
@@ -130,6 +137,7 @@ println()
 
 when (argsKeyToValue["action"]) {
     "checkPr" -> checkPr()
+    "test" -> runChangelogTests()
     else -> generateChangelog()
 }
 
@@ -186,26 +194,17 @@ fun generateChangelog() {
         previousVersion = previousVersionInChangelog
     }
 
-    val previouslyPublished = parsePublishedLibraries(previousChangelog)
-
     /**
      * Format a single row of the `### Libraries` table.
      */
-    fun formatLibraryRow(row: LibraryRow): String {
-        fun placeholder(what: String) = "PLACEHOLDER".also {
-            println("Can't find $what for '${row.title}'. Using PLACEHOLDER")
-        }
-
-        val publishedVersion = row.libraryKey?.let(androidxLibToVersion::get)
-        val version = publishedVersion
-            ?: previouslyPublished[row.title]?.version
-            ?: placeholder("a version")
-        val redirectVersion = publishedVersion?.let { androidxLibToRedirectionVersion[row.redirectKey] }
-            ?: previouslyPublished[row.title]?.redirectVersion
-            ?: placeholder("a redirection version")
+    fun formatLibraryRow(row: LibraryRow): String? {
+        val libraryKey = row.libraryKey ?: return null
+        val version = androidxLibToVersion[libraryKey] ?: return null
+        val redirectVersion = androidxLibToRedirectionVersion[row.redirectKey]
+            ?: error("Can't find redirection version for '${row.title}' in $versionCommit")
 
         val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#$redirectVersion"
-        return "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
+        return formatLibraryTableRow(row, version, redirectVersion, jetpackLink)
     }
 
     fun getChangelog(firstCommit: String, lastCommit: String, firstVersion: String, lastVersion: String): String {
@@ -258,7 +257,9 @@ fun generateChangelog() {
             appendLine()
             appendLine("| Library group | Coordinates | Based on Jetpack |")
             appendLine("|---------------|-------------|------------------|")
-            libraryRows.forEach { appendLine(formatLibraryRow(it)) }
+            publishedLibraryRows(libraryRows, androidxLibToVersion)
+                .mapNotNull { formatLibraryRow(it) }
+                .forEach { appendLine(it) }
             appendLine()
             appendLine("---")
             appendLine()
@@ -288,9 +289,10 @@ fun generateChangelog() {
     changelogFile.writeText(
         newChangelog + previousChangelog
     )
+    versionsFile.writeText(generateVersionsMarkdown(newChangelog + previousChangelog))
 
     println()
-    println("CHANGELOG.md changed")
+    println("CHANGELOG.md and VERSIONS.md changed")
 }
 
 fun checkPr() {
@@ -571,7 +573,7 @@ data class PublishedLibrary(
 )
 
 /**
- * Parse the `### Libraries` table of the latest release in [changelog], keyed by the first column.
+ * Parse the `### Libraries` tables in [changelog], retaining the highest version per library.
  *
  * A parsed line looks like:
  * ```
@@ -588,10 +590,83 @@ fun parsePublishedLibraries(changelog: String): Map<String, PublishedLibrary> {
         val title = line.removePrefix("|").substringBefore("|").trim()
         val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
         val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
-        result.putIfAbsent(title, PublishedLibrary(version, redirectVersion))
+        val previous = result[title]
+        if (previous == null || compareVersions(version, previous.version) > 0) {
+            result[title] = PublishedLibrary(version, redirectVersion)
+        }
     }
 
     return result
+}
+
+fun publishedLibraryRows(rows: List<LibraryRow>, publishingVersions: Map<String, String>): List<LibraryRow> =
+    rows.filter { row -> row.libraryKey != null && row.libraryKey in publishingVersions }
+
+fun formatLibraryTableRow(row: LibraryRow, version: String, redirectVersion: String, jetpackLink: String): String =
+    "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
+
+fun generateVersionsMarkdown(changelog: String): String {
+    val pluginVersion = Regex("`org\\.jetbrains\\.compose` version `([^`]+)`")
+        .findAll(changelog)
+        .map { it.groupValues[1] }
+        .maxWithOrNull { first, second -> compareVersions(first, second) }
+        ?: error("Can't find the Compose Gradle plugin version in CHANGELOG.md")
+    val publishedLibraries = parsePublishedLibraries(changelog)
+
+    return buildString {
+        appendLine("# Compose Multiplatform versions")
+        appendLine()
+        appendLine("This file is generated by [the changelog script](tools/changelog/changelog.main.kts).")
+        appendLine()
+        appendLine("## Gradle plugin")
+        appendLine()
+        appendLine("`org.jetbrains.compose` version `$pluginVersion`")
+        appendLine()
+        appendLine("## Libraries")
+        appendLine()
+        appendLine("| Library group | Coordinates | Based on Jetpack |")
+        appendLine("|---------------|-------------|------------------|")
+
+        libraryRows.forEach { row ->
+            val published = publishedLibraries[row.title] ?: return@forEach
+            val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#${published.redirectVersion}"
+            appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion, jetpackLink))
+        }
+    }
+}
+
+fun compareVersions(first: String, second: String): Int {
+    fun parse(version: String): MatchResult = semanticVersionRegex.matchEntire(version)
+        ?: error("Invalid semantic version: $version")
+
+    val firstParts = parse(first)
+    val secondParts = parse(second)
+    for (index in 1..3) {
+        val firstPart = firstParts.groups[index]?.value?.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO
+        val secondPart = secondParts.groups[index]?.value?.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO
+        val coreResult = firstPart.compareTo(secondPart)
+        if (coreResult != 0) return coreResult
+    }
+
+    val firstPreRelease = firstParts.groups[4]?.value?.split('.')
+    val secondPreRelease = secondParts.groups[4]?.value?.split('.')
+    if (firstPreRelease == null) return if (secondPreRelease == null) 0 else 1
+    if (secondPreRelease == null) return -1
+
+    for (index in 0 until minOf(firstPreRelease.size, secondPreRelease.size)) {
+        val firstIdentifier = firstPreRelease[index]
+        val secondIdentifier = secondPreRelease[index]
+        val firstNumeric = firstIdentifier.toBigIntegerOrNull()
+        val secondNumeric = secondIdentifier.toBigIntegerOrNull()
+        val result = when {
+            firstNumeric != null && secondNumeric != null -> firstNumeric.compareTo(secondNumeric)
+            firstNumeric != null -> -1
+            secondNumeric != null -> 1
+            else -> firstIdentifier.compareTo(secondIdentifier)
+        }
+        if (result != 0) return result
+    }
+    return firstPreRelease.size.compareTo(secondPreRelease.size)
 }
 
 fun githubContentOf(repo: String, path: String, commit: String): String {
@@ -790,5 +865,46 @@ fun getScriptPathFromArgs(): File =
         ?.find { it.endsWith(".kts") }
         ?.let { File(it).canonicalFile }
         ?: error("Can't find script path from args: ${System.getProperty("sun.java.command")}")
+
+fun runChangelogTests() {
+    val rows = listOf(
+        LibraryRow("Runtime", "org.jetbrains.compose.runtime:runtime*", "COMPOSE", "compose", "compose-runtime"),
+        LibraryRow("Adaptive", "org.jetbrains.compose.material3.adaptive:adaptive*", "ADAPTIVE", "compose.material3.adaptive", "compose-material3-adaptive"),
+        LibraryRow("WindowManager Core", "org.jetbrains.androidx.window:window-core", null, "window", "window"),
+    )
+    val publishedRows = publishedLibraryRows(rows, mapOf("COMPOSE" to "1.14.0-alpha01"))
+    check(publishedRows.map { it.title } == listOf("Runtime"))
+
+    check(compareVersions("1.13.0", "1.13.0-rc01") > 0)
+    check(compareVersions("1.13.0-rc01", "1.13.0-beta02") > 0)
+    check(compareVersions("1.12.2", "1.12.1") > 0)
+
+    val historicalChangelog = """
+        # 1.13.0
+        `org.jetbrains.compose` version `1.13.0`
+        | Runtime | `org.jetbrains.compose.runtime:runtime*:1.13.0` | [Runtime 1.13.0](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0) |
+        ---
+        # 1.13.0-rc01
+        `org.jetbrains.compose` version `1.13.0-rc01`
+        | Runtime | `org.jetbrains.compose.runtime:runtime*:1.13.0-rc01` | [Runtime 1.13.0-rc01](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0-rc01) |
+        ---
+        # 1.12.2
+        `org.jetbrains.compose` version `1.12.2`
+        | Runtime | `org.jetbrains.compose.runtime:runtime*:1.12.2` | [Runtime 1.12.2](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.2) |
+        ---
+        # 1.12.1
+        `org.jetbrains.compose` version `1.12.1`
+        | Runtime | `org.jetbrains.compose.runtime:runtime*:1.12.1` | [Runtime 1.12.1](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1) |
+    """.trimIndent()
+
+    val published = parsePublishedLibraries(historicalChangelog).getValue("Runtime")
+    check(published == PublishedLibrary("1.13.0", "1.13.0"))
+    val versions = generateVersionsMarkdown(historicalChangelog)
+    check("`org.jetbrains.compose` version `1.13.0`" in versions)
+    check("runtime*:1.13.0" in versions)
+    check(generateVersionsMarkdown(historicalChangelog + historicalChangelog) == versions)
+
+    println("Changelog tests passed")
+}
 
 //endregion
