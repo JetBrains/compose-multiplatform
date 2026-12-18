@@ -53,7 +53,6 @@ import java.lang.System.err
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.Files
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.*
@@ -514,11 +513,7 @@ fun entriesForRepo(repo: String, firstCommit: String, lastCommit: String): List<
  * "androidx.graphics" = "1.0.1"
  */
 fun androidxLibToRedirectionVersion(commit: String): Map<String, String> {
-    val redirectVersions = if (testFolder != null) {
-        testFolder.resolve("versions/$commit/redirectversions.toml").readText()
-    } else {
-        githubContentOf("JetBrains/compose-multiplatform-core", "redirectversions.toml", commit)
-    }
+    val redirectVersions = githubContentOf("JetBrains/compose-multiplatform-core", "redirectversions.toml", commit)
     val regex = Regex("\"androidx\\.(.+?)\"\\s*=\\s*\"(.+?)\"")
     return regex.findAll(redirectVersions).associate { result ->
         result.groupValues[1].trim() to result.groupValues[2].trim()
@@ -534,7 +529,7 @@ fun androidxLibToRedirectionVersion(commit: String): Map<String, String> {
  * Library.CORE_BUNDLE -> "1.1.0-alpha01"
  */
 fun androidxLibToVersion(commit: String): Map<String, String> {
-    val libraryKt = readLibraryKt(commit)
+    val libraryKt = githubContentOf("JetBrains/compose-multiplatform", libraryKtPath, commit)
     check(libraryKt.isNotBlank()) {
         "$libraryKtPath in compose-multiplatform for $commit is empty"
     }
@@ -716,42 +711,11 @@ fun compareVersions(first: String, second: String): Int {
 }
 
 fun githubContentOf(repo: String, path: String, commit: String): String {
+    if (testFolder != null) {
+        return testFolder.resolve("versions/$commit/$path").readText()
+    }
     val commitEncoded = URLEncoder.encode(commit, UTF_8)
     return requestPlain("https://raw.githubusercontent.com/$repo/$commitEncoded/$path")
-}
-
-fun readLibraryKt(commit: String): String {
-    val repository = if (testFolder != null) {
-        testFolder.resolve("repositories/JetBrains/compose-multiplatform").toURI().toString()
-    } else {
-        "https://github.com/JetBrains/compose-multiplatform.git"
-    }
-    val checkout = Files.createTempDirectory(scriptDir.toPath(), "compose-teamcity-").toFile()
-    try {
-        runGit(checkout, "init")
-        runGit(checkout, "remote", "add", "origin", repository)
-        runGit(checkout, "config", "remote.origin.promisor", "true")
-        runGit(checkout, "config", "remote.origin.partialclonefilter", "blob:none")
-        runGit(checkout, "fetch", "--depth=1", "--filter=blob:none", "--no-tags", "origin", commit)
-        runGit(checkout, "sparse-checkout", "init", "--cone")
-        runGit(checkout, "sparse-checkout", "set", ".teamcity")
-        runGit(checkout, "checkout", "--detach", "FETCH_HEAD")
-        return checkout.resolve(libraryKtPath).readText()
-    } catch (e: Exception) {
-        throw IllegalStateException("Can't read $libraryKtPath from $repository for $commit", e)
-    } finally {
-        checkout.deleteRecursively()
-    }
-}
-
-fun runGit(directory: File, vararg arguments: String): String {
-    val process = ProcessBuilder(listOf("git") + arguments)
-        .directory(directory)
-        .redirectErrorStream(true)
-        .start()
-    val output = process.inputStream.bufferedReader().use { it.readText() }
-    check(process.waitFor() == 0) { "Git command failed: ${arguments.joinToString(" ")}\n$output" }
-    return output.trim()
 }
 
 /**

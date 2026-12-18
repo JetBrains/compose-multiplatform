@@ -72,12 +72,12 @@ val tests = listOf(
         check("Request https://" !in output && "Cloning https://" !in output)
     },
     test("test missing library config fails without working-copy fallback") {
-        // State: the current Compose Multiplatform commit has no Library.kt.
-        tagWithoutLibraryKt("vMissingConfig")
-        val output = runChangelog("v1.2.0", "vMissingConfig", expectSuccess = false)
+        // State: the current release has no Library.kt fixture, but still has its redirection fixture.
+        fixtureFolder.resolve("versions/v1.2.0/$libraryKtPath").delete()
+        val output = runChangelog("v1.1.0-alpha01", "v1.2.0", expectSuccess = false)
 
-        // Expected: the requested commit fails instead of using this checkout's Library.kt.
-        check("Can't read .teamcity/src/compose/Library.kt" in output)
+        // Expected: the missing fixture fails without requesting a remote copy or using a local config fallback.
+        check("Library.kt" in output && "Request https://" !in output)
     },
 )
 
@@ -107,12 +107,12 @@ class TestFixture {
 
     init {
         val coreCommits = createRepository(coreRepo)
-        val composeCommits = createRepository(composeRepo) { repository, commit ->
+        val composeCommits = createRepository(composeRepo) { commit ->
             when (commit) {
-                "v1.0.0" -> writeVersions(repository, commit, "1.0.0", "1.9.0", "1.0.0", "1.9.0")
-                "v1.1.0-alpha01" -> writeVersions(repository, commit, "1.1.0-alpha01", "2.0.0", "1.1.0-alpha01", "2.0.0")
-                "v1.2.0" -> writeVersions(repository, commit, "1.2.0", "2.2.0-alpha01", "1.2.0", "2.2.0-alpha01")
-                "v1.0.1" -> writeVersions(repository, commit, "1.0.1", "2.1.0", "1.0.1", "2.1.0")
+                "v1.0.0" -> writeVersions(commit, "1.0.0", "1.9.0", "1.0.0", "1.9.0")
+                "v1.1.0-alpha01" -> writeVersions(commit, "1.1.0-alpha01", "2.0.0", "1.1.0-alpha01", "2.0.0")
+                "v1.2.0" -> writeVersions(commit, "1.2.0", "2.2.0-alpha01", "1.2.0", "2.2.0-alpha01")
+                "v1.0.1" -> writeVersions(commit, "1.0.1", "2.1.0", "1.0.1", "2.1.0")
             }
         }
         writePullRequests(coreRepo, coreCommits, 101)
@@ -192,14 +192,6 @@ class TestFixture {
         return output
     }
 
-    fun tagWithoutLibraryKt(tag: String) {
-        val repository = fixtureFolder.resolve("repositories/$composeRepo")
-        runGit(repository, "checkout", "--detach", "v1.2.0")
-        runGit(repository, "rm", libraryKtPath)
-        runGit(repository, "commit", "-m", "$tag release")
-        runGit(repository, "tag", tag)
-    }
-
     private fun runGit(folder: File, vararg arguments: String): String {
         val process = ProcessBuilder(listOf("git") + arguments)
             .directory(folder)
@@ -210,20 +202,20 @@ class TestFixture {
         return output.trim()
     }
 
-    private fun createRepository(repo: String, writeVersion: (File, String) -> Unit = { _, _ -> }): Map<String, String> {
+    private fun createRepository(repo: String, writeVersion: (String) -> Unit = {}): Map<String, String> {
         val folder = fixtureFolder.resolve("repositories/$repo").apply { mkdirs() }
         runGit(folder, "init")
         runGit(folder, "config", "user.name", "Changelog test")
         runGit(folder, "config", "user.email", "changelog-test@example.com")
         folder.resolve("history.txt").writeText("initial\n")
-        writeVersion(folder, "v1.0.0")
+        writeVersion("v1.0.0")
         runGit(folder, "add", ".")
         runGit(folder, "commit", "-m", "initial release")
 
         val commits = mutableMapOf<String, String>()
         fun release(tag: String): String {
             folder.resolve("history.txt").appendText("$tag\n")
-            writeVersion(folder, tag)
+            writeVersion(tag)
             runGit(folder, "add", ".")
             runGit(folder, "commit", "-m", "$tag release")
             runGit(folder, "tag", tag)
@@ -262,14 +254,15 @@ class TestFixture {
     }
 
     private fun writeVersions(
-        repository: File,
         commit: String,
         compose: String,
         navigation: String,
         composeRedirect: String,
         navigationRedirect: String,
     ) {
-        repository.resolve(libraryKtPath).apply {
+        val versionsFolder = fixtureFolder.resolve("versions/$commit")
+        versionsFolder.mkdirs()
+        versionsFolder.resolve(libraryKtPath).apply {
             parentFile.mkdirs()
             writeText(
                 """
@@ -283,8 +276,6 @@ class TestFixture {
                 """.trimIndent()
             )
         }
-        val versionsFolder = fixtureFolder.resolve("versions/$commit")
-        versionsFolder.mkdirs()
         versionsFolder.resolve("redirectversions.toml").writeText(
             """
                 "androidx.compose" = "$composeRedirect"
