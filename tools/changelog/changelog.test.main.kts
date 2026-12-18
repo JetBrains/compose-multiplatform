@@ -4,7 +4,7 @@ import java.nio.file.Files
 // Tests
 
 val tests = listOf(
-    runTest("test prerelease updates Latest only") {
+    test("test prerelease updates Latest only") {
         // State: VERSIONS.md is missing; history has only stable 1.0.0 versions.
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
@@ -34,7 +34,7 @@ val tests = listOf(
         """.trimIndent())
         check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
     },
-    runTest("test newer stable updates both sections") {
+    test("test newer stable updates both sections") {
         // State: the index is in Stable/Latest format, with Latest 1.1.0-alpha01.
         seedVersions("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.2.0-alpha01")
         runChangelog("v1.1.0-alpha01", "v1.2.0")
@@ -42,7 +42,7 @@ val tests = listOf(
         // Expected: stable plugin/runtime advance both sections; the Navigation prerelease stays Latest only.
         check(versionsFile.readText() == versionsMarkdown("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01"))
     },
-    runTest("test older stable hotfix advances Stable without replacing Latest") {
+    test("test older stable hotfix advances Stable without replacing Latest") {
         // State: Latest is Compose 1.2.0 with Navigation 2.2.0-alpha01; Stable Navigation is 2.0.0.
         seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
@@ -50,7 +50,7 @@ val tests = listOf(
         // Expected: Navigation advances to 2.1.0 in Stable while Latest retains the prerelease.
         check(versionsFile.readText() == versionsMarkdown("1.2.0", "1.2.0", "2.1.0", "1.2.0", "1.2.0", "2.2.0-alpha01"))
     },
-    runTest("test rerunning a release is idempotent") {
+    test("test rerunning a release is idempotent") {
         // State: the hotfix release has not yet been generated.
         seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
@@ -63,7 +63,7 @@ val tests = listOf(
         check(versionsFile.readText() == firstVersions)
         check(changelogFile.readText() == firstChangelog)
     },
-    runTest("test missing fixture fails without network fallback") {
+    test("test missing fixture fails without network fallback") {
         // State: the core repository's pull-request fixture is missing.
         fixtureFolder.resolve("pull-requests/$coreRepo.json").delete()
         val output = runChangelog("v1.2.0", "v1.0.1", expectSuccess = false)
@@ -71,7 +71,7 @@ val tests = listOf(
         // Expected: the run fails from its fixture and never requests or clones a remote resource.
         check("Request https://" !in output && "Cloning https://" !in output)
     },
-    runTest("test missing library config fails without working-copy fallback") {
+    test("test missing library config fails without working-copy fallback") {
         // State: the current Compose Multiplatform commit has no Library.kt.
         tagWithoutLibraryKt("vMissingConfig")
         val output = runChangelog("v1.2.0", "vMissingConfig", expectSuccess = false)
@@ -81,21 +81,24 @@ val tests = listOf(
     },
 )
 
-// Test framework
+//region Test framework
 
-val scriptFile = System.getProperty("sun.java.command")
-    .split(" ")
-    .first { it.endsWith(".kts") }
-    .let(::File)
-    .canonicalFile
+// Avoid using __FILE__ here since it has a caching bug
+// https://youtrack.jetbrains.com/issue/KT-77524/
+val scriptFile: File =
+    System.getProperty("sun.java.command")
+        ?.split(" ")
+        ?.find { it.endsWith(".kts") }
+        ?.let { File(it).canonicalFile }
+        ?: error("Can't find script path from args: ${System.getProperty("sun.java.command")}")
 val changelogScript = scriptFile.parentFile.resolve("changelog.main.kts")
 
 data class ChangelogTest(val name: String, val body: TestFixture.() -> Unit)
 
-fun runTest(name: String, body: TestFixture.() -> Unit) = ChangelogTest(name, body)
+fun test(name: String, body: TestFixture.() -> Unit) = ChangelogTest(name, body)
 
 class TestFixture {
-    val fixtureFolder = Files.createTempDirectory(scriptFile.parentFile.toPath(), "test-fixtures-").toFile()
+    val fixtureFolder: File = Files.createTempDirectory(scriptFile.parentFile.toPath(), "test-fixtures-").toFile()
     val changelogFile = fixtureFolder.resolve("CHANGELOG.md")
     val versionsFile = fixtureFolder.resolve("VERSIONS.md")
     val coreRepo = "JetBrains/compose-multiplatform-core"
@@ -301,3 +304,5 @@ for (test in tests) {
     }
 }
 println("Changelog tests passed")
+
+//endregion
