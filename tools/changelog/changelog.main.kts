@@ -195,7 +195,7 @@ fun generateChangelog() {
     }
 
     /**
-     * Format a single row of the `### Libraries` table.
+     * Format a row of the `### Released libraries` table from the current release's publishing versions.
      */
     fun formatLibraryRow(row: LibraryRow): String? {
         val libraryKey = row.libraryKey ?: return null
@@ -567,7 +567,7 @@ fun excludedLibraries(libraryKt: String, commit: String): Set<String> {
 }
 
 /**
- * The state of a library in the release it was published in, parsed from the `### Libraries` table
+ * A published library version and its corresponding Jetpack version in the version index.
  */
 data class PublishedLibrary(
     val version: String,
@@ -575,7 +575,8 @@ data class PublishedLibrary(
 )
 
 /**
- * Parse the `### Libraries` tables in [changelog], retaining the highest version per library.
+ * Read library rows from the changelog or version index when updating `VERSIONS.md`, retaining
+ * the highest eligible version per library. The release notes are generated from publishing versions.
  *
  * A parsed line looks like:
  * ```
