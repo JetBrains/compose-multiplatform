@@ -132,6 +132,11 @@ val libraryRows = listOf(
     LibraryRow("WindowManager Core", "org.jetbrains.androidx.window:window-core", null, "window", "window", jetpackTitle = "WindowManager"),
 )
 
+fun formatLibraryTableRow(row: LibraryRow, version: String, redirectVersion: String): String {
+    val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#$redirectVersion"
+    return "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
+}
+
 println()
 
 when (argsKeyToValue["action"]) {
@@ -201,8 +206,7 @@ fun generateChangelog() {
         val redirectVersion = androidxLibToRedirectionVersion[row.redirectKey]
             ?: error("Can't find redirection version for '${row.title}' in $versionCommit")
 
-        val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#$redirectVersion"
-        return formatLibraryTableRow(row, version, redirectVersion, jetpackLink)
+        return formatLibraryTableRow(row, version, redirectVersion)
     }
 
     fun getChangelog(firstCommit: String, lastCommit: String, firstVersion: String, lastVersion: String): String {
@@ -288,13 +292,37 @@ fun generateChangelog() {
     changelogFile.writeText(
         newChangelog + previousChangelog
     )
-    versionsFile.writeText(
-        generateVersionsMarkdown(
-            newChangelog,
-            versionsFile.takeIf { it.exists() }?.readText().orEmpty(),
-            previousChangelog
-        )
+
+    val historicalLatest = parseVersionIndex(previousChangelog)
+    val historicalStable = parseVersionIndex(previousChangelog, stableOnly = true)
+    val existingVersions = versionsFile.takeIf { it.exists() }?.readText().orEmpty()
+    val existingStable = versionsSection(existingVersions, "Stable")?.let(::parseVersionIndex)
+    val existingLatest = versionsSection(existingVersions, "Latest")?.let(::parseVersionIndex)
+    var stable = existingStable ?: historicalStable
+    var latest = existingLatest ?: historicalLatest
+    val current = parseVersionIndex(newChangelog)
+    latest = newerVersionIndex(latest, current)
+    val currentStable = current.copy(
+        pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
+        libraries = current.libraries.filterValues { !it.version.contains("-") }
     )
+    stable = newerVersionIndex(stable, currentStable)
+
+    versionsFile.writeText(buildString {
+        listOf("Stable" to stable, "Latest" to latest).forEachIndexed { index, (heading, versionIndex) ->
+            if (index > 0) appendLine()
+            appendLine("# $heading")
+            appendLine()
+            versionIndex.pluginVersion?.let { appendLine("`org.jetbrains.compose` version `$it`") }
+            appendLine()
+            appendLine("| Library group | Coordinates | Based on Jetpack |")
+            appendLine("|---------------|-------------|------------------|")
+            libraryRows.forEach { row ->
+                val published = versionIndex.libraries[row.title] ?: return@forEach
+                appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion))
+            }
+        }
+    })
 
     println()
     println("CHANGELOG.md and VERSIONS.md changed")
@@ -568,38 +596,6 @@ data class PublishedLibrary(
     val redirectVersion: String,
 )
 
-/**
- * Read library rows from the changelog or version index when updating `VERSIONS.md`, retaining
- * the highest eligible version per library. The release notes are generated from publishing versions.
- *
- * A parsed line looks like:
- * ```
- * | Runtime | `org.jetbrains.compose.runtime:runtime*:1.12.0-beta03` | [Runtime 1.12.0-beta02](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.0-beta02) |
- * ```
- */
-fun parsePublishedLibraries(changelog: String, stableOnly: Boolean = false): Map<String, PublishedLibrary> {
-    val versionRegex = Regex("`[^`]*:([^:`]+)`")
-    val redirectVersionRegex = Regex("#([^)#]+)\\)")
-    val result = mutableMapOf<String, PublishedLibrary>()
-
-    for (line in changelog.lineSequence()) {
-        if (!line.startsWith("| ")) continue
-        val title = line.removePrefix("|").substringBefore("|").trim()
-        val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
-        if (stableOnly && version.contains("-")) continue
-        val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
-        val previous = result[title]
-        if (previous == null || compareVersions(version, previous.version) > 0) {
-            result[title] = PublishedLibrary(version, redirectVersion)
-        }
-    }
-
-    return result
-}
-
-fun formatLibraryTableRow(row: LibraryRow, version: String, redirectVersion: String, jetpackLink: String): String =
-    "| ${row.title} | `${row.coordinates}:$version` | [${row.jetpackTitle} $redirectVersion]($jetpackLink) |"
-
 data class VersionIndex(
     val pluginVersion: String? = null,
     val libraries: Map<String, PublishedLibrary> = emptyMap(),
@@ -619,7 +615,23 @@ fun parseVersionIndex(markdown: String, stableOnly: Boolean = false): VersionInd
         .map { it.groupValues[1] }
         .filter { !stableOnly || !it.contains("-") }
         .maxWithOrNull { first, second -> compareVersions(first, second) }
-    return VersionIndex(pluginVersion, parsePublishedLibraries(markdown, stableOnly))
+    val versionRegex = Regex("`[^`]*:([^:`]+)`")
+    val redirectVersionRegex = Regex("#([^)#]+)\\)")
+    val libraries = mutableMapOf<String, PublishedLibrary>()
+
+    for (line in markdown.lineSequence()) {
+        if (!line.startsWith("| ")) continue
+        val title = line.removePrefix("|").substringBefore("|").trim()
+        val version = versionRegex.find(line)?.groupValues?.get(1) ?: continue
+        if (stableOnly && version.contains("-")) continue
+        val redirectVersion = redirectVersionRegex.find(line)?.groupValues?.get(1) ?: continue
+        val previous = libraries[title]
+        if (previous == null || compareVersions(version, previous.version) > 0) {
+            libraries[title] = PublishedLibrary(version, redirectVersion)
+        }
+    }
+
+    return VersionIndex(pluginVersion, libraries)
 }
 
 fun newerVersionIndex(base: VersionIndex, update: VersionIndex): VersionIndex {
@@ -636,43 +648,6 @@ fun newerVersionIndex(base: VersionIndex, update: VersionIndex): VersionIndex {
         }
     }
     return VersionIndex(pluginVersion, libraries)
-}
-
-fun generateVersionsMarkdown(release: String, existingVersions: String, historicalChangelog: String): String {
-    val historicalLatest = parseVersionIndex(historicalChangelog)
-    val historicalStable = parseVersionIndex(historicalChangelog, stableOnly = true)
-    val existingStable = versionsSection(existingVersions, "Stable")?.let(::parseVersionIndex)
-    val existingLatest = versionsSection(existingVersions, "Latest")?.let(::parseVersionIndex)
-
-    var stable = existingStable ?: historicalStable
-    var latest = existingLatest ?: historicalLatest
-    val current = parseVersionIndex(release)
-    latest = newerVersionIndex(latest, current)
-    val currentStable = current.copy(
-        pluginVersion = current.pluginVersion?.takeUnless { it.contains("-") },
-        libraries = current.libraries.filterValues { !it.version.contains("-") }
-    )
-    stable = newerVersionIndex(stable, currentStable)
-
-    return buildString {
-        fun appendIndex(heading: String, index: VersionIndex) {
-            if (isNotEmpty()) appendLine()
-            appendLine("# $heading")
-            appendLine()
-            index.pluginVersion?.let { appendLine("`org.jetbrains.compose` version `$it`") }
-            appendLine()
-            appendLine("| Library group | Coordinates | Based on Jetpack |")
-            appendLine("|---------------|-------------|------------------|")
-            libraryRows.forEach { row ->
-                val published = index.libraries[row.title] ?: return@forEach
-                val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#${published.redirectVersion}"
-                appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion, jetpackLink))
-            }
-        }
-
-        appendIndex("Stable", stable)
-        appendIndex("Latest", latest)
-    }
 }
 
 fun compareVersions(first: String, second: String): Int {
