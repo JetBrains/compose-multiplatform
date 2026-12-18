@@ -53,6 +53,7 @@ import java.lang.System.err
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.Files
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.*
@@ -80,9 +81,7 @@ val argsKeyToValue = args
 
 val token = argsKeyToValue["token"]
 
-val teamcityConfigRepo = "ssh://git@git.jetbrains.team/ui/compose-teamcity-config.git"
-val libraryKtPath = ".teamcity/compose/Library.kt"
-val localLibraryKtPath = scriptDir.parentFile.parentFile.resolve(".teamcity/src/compose/Library.kt")
+val libraryKtPath = ".teamcity/src/compose/Library.kt"
 
 // Parse sections from [PR_FORMAT.md]
 fun parseSections(title: String) = prFormatFile
@@ -532,29 +531,13 @@ fun androidxLibToRedirectionVersion(commit: String): Map<String, String> {
  * Libraries from `excludedLibraries` are absent in the result
  *
  * Example
- * https://jetbrains.team/p/ui/repositories/compose-teamcity-config/files/8f8408ccd05a9188895969b1fa0243050716baad/.teamcity/compose/Library.kt?tab=source&line=37&lines-count=1
+ * https://github.com/JetBrains/compose-multiplatform/blob/master/.teamcity/src/compose/Library.kt
  * Library.CORE_BUNDLE -> "1.1.0-alpha01"
  */
 fun androidxLibToVersion(commit: String): Map<String, String> {
-    val libraryKt = if (testFolder != null) {
-        testFolder.resolve("versions/$commit/$libraryKtPath").readText()
-    } else {
-        try {
-            spaceContentOf(teamcityConfigRepo, libraryKtPath, commit)
-        } catch (e: Exception) {
-            try {
-                localLibraryKtPath.readText()
-            } catch (e: Exception) {
-                throw IllegalStateException(
-                    "Can't read $libraryKtPath from $teamcityConfigRepo for $commit. Either $commit doesn't exist there," +
-                        " or you need to register your ssh key in https://jetbrains.team/m/me/authentication?tab=GitKeys",
-                    e
-                )
-            }
-        }
-    }
+    val libraryKt = readLibraryKt(commit)
     check(libraryKt.isNotBlank()) {
-        "$libraryKtPath in $teamcityConfigRepo for $commit is empty"
+        "$libraryKtPath in compose-multiplatform for $commit is empty"
     }
 
     val publishingVersions = libraryKt
@@ -736,10 +719,38 @@ fun githubContentOf(repo: String, path: String, commit: String): String {
     return requestPlain("https://raw.githubusercontent.com/$repo/$commitEncoded/$path")
 }
 
-fun spaceContentOf(repoUrl: String, path: String, tagName: String): String {
-    return pipeProcess("git archive --remote=$repoUrl $tagName $path")
-        .pipeTo("tar -xO $path")
-        .readText()
+fun readLibraryKt(commit: String): String {
+    val repository = if (testFolder != null) {
+        testFolder.resolve("repositories/JetBrains/compose-multiplatform").toURI().toString()
+    } else {
+        "https://github.com/JetBrains/compose-multiplatform.git"
+    }
+    val checkout = Files.createTempDirectory(scriptDir.toPath(), "compose-teamcity-").toFile()
+    try {
+        runGit(checkout, "init")
+        runGit(checkout, "remote", "add", "origin", repository)
+        runGit(checkout, "config", "remote.origin.promisor", "true")
+        runGit(checkout, "config", "remote.origin.partialclonefilter", "blob:none")
+        runGit(checkout, "fetch", "--depth=1", "--filter=blob:none", "--no-tags", "origin", commit)
+        runGit(checkout, "sparse-checkout", "init", "--cone")
+        runGit(checkout, "sparse-checkout", "set", ".teamcity")
+        runGit(checkout, "checkout", "--detach", "FETCH_HEAD")
+        return checkout.resolve(libraryKtPath).readText()
+    } catch (e: Exception) {
+        throw IllegalStateException("Can't read $libraryKtPath from $repository for $commit", e)
+    } finally {
+        checkout.deleteRecursively()
+    }
+}
+
+fun runGit(directory: File, vararg arguments: String): String {
+    val process = ProcessBuilder(listOf("git") + arguments)
+        .directory(directory)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    check(process.waitFor() == 0) { "Git command failed: ${arguments.joinToString(" ")}\n$output" }
+    return output.trim()
 }
 
 /**
@@ -854,14 +865,6 @@ fun pipeProcess(command: String) = ProcessBuilder(command.split(" "))
     .redirectOutput(Redirect.PIPE)
     .redirectError(Redirect.PIPE)
     .start()!!
-
-fun Process.pipeTo(command: String): Process = pipeProcess(command).also {
-    inputStream.use { input ->
-        it.outputStream.use { out ->
-            input.copyTo(out)
-        }
-    }
-}
 
 fun Process.waitAndCheck() {
     val exitCode = waitFor()
