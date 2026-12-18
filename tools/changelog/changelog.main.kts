@@ -307,7 +307,7 @@ fun generateChangelog() {
     val current = VersionIndex(
         pluginVersion = versionCompose,
         libraries = libraryRows.mapNotNull { row ->
-            row.publishedLibrary()?.let { row.title to it }
+            publishedLibrary(row)?.let { row.title to it }
         }.toMap(),
     )
     val latest = newerVersionIndex(existingLatest, current)

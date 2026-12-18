@@ -5,7 +5,28 @@ import java.nio.file.Files
 
 val tests = listOf(
     test("test prerelease updates Latest only") {
-        // State: VERSIONS.md is missing; changelog history has stable 1.0.0 versions.
+        // State: COMPOSE publishes Runtime, UI, Foundation, and Material; NAVIGATION publishes the fifth row.
+        // COMPOSE_MATERIAL3 has a publishing version, but is excluded from release rows.
+        prepareReleases(
+            release(
+                tag = "v1.0.0",
+                pluginVersion = "1.0.0",
+                composeVersion = "1.0.0",
+                material3Version = "1.0.0",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.0.0",
+                excludedLibraries = setOf("COMPOSE_MATERIAL3"),
+                corePullRequest = 101,
+                composePullRequest = 201,
+            ),
+        )
+        seedVersions("1.0.0", "1.0.0", "2.0.0", "1.0.0", "1.0.0", "2.0.0")
         runChangelog("v1.0.0", "v1.1.0-alpha01")
 
         val release = changelogFile.readText().substringBefore("\n# 1.0.0")
@@ -19,7 +40,7 @@ val tests = listOf(
         """.trimIndent())
 
         val releasedLibraries = release.substringAfter("### Released libraries\n\n").substringBefore("\n\n---")
-        // Expected: the complete note and table contain only published library rows.
+        // Expected: four rows come from COMPOSE and one from NAVIGATION; the excluded Material3 row is absent.
         check(releasedLibraries == """
             > [!NOTE]
             > See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)
@@ -32,19 +53,75 @@ val tests = listOf(
             | Material | `org.jetbrains.compose.material:material*:1.1.0-alpha01` | [Material 1.1.0-alpha01](https://developer.android.com/jetpack/androidx/releases/compose-material#1.1.0-alpha01) |
             | Navigation | `org.jetbrains.androidx.navigation:navigation-*:2.0.0` | [Navigation 2.0.0](https://developer.android.com/jetpack/androidx/releases/navigation#2.0.0) |
         """.trimIndent())
-        // Expected: only the current release is indexed; changelog history does not seed Stable.
-        check(versionsFile.readText() == versionsMarkdown(null, null, null, "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
+        // Expected: Latest advances to the prerelease; Stable retains all four Compose rows and Navigation.
+        check(versionsFile.readText() == versionsMarkdown("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
+    },
+    test("test missing versions index is created from current release only") {
+        // State: history contains stable 1.0.0; current Compose is a prerelease and Navigation is stable 2.0.0.
+        // VERSIONS.md does not exist.
+        prepareReleases(
+            release(
+                tag = "v1.0.0",
+                pluginVersion = "1.0.0",
+                composeVersion = "1.0.0",
+                material3Version = "1.0.0",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.0.0",
+            ),
+        )
+        runChangelog("v1.0.0", "v1.1.0-alpha01")
+
+        // Expected: history is not imported; Stable gets current Navigation and Latest gets the current release.
+        check(versionsFile.readText() == versionsMarkdown(null, null, "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.0.0"))
     },
     test("test newer stable updates both sections") {
-        // State: the index is in Stable/Latest format, with Latest 1.1.0-alpha01.
+        // State: stable versions are 1.0.0/2.0.0; Latest has Compose 1.1.0-alpha01 and Navigation 2.2.0-alpha01.
+        prepareReleases(
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.2.0",
+                pluginVersion = "1.2.0",
+                composeVersion = "1.2.0",
+                material3Version = "1.2.0",
+                navigationVersion = "2.2.0-alpha01",
+            ),
+        )
         seedVersions("1.0.0", "1.0.0", "2.0.0", "1.1.0-alpha01", "1.1.0-alpha01", "2.2.0-alpha01")
         runChangelog("v1.1.0-alpha01", "v1.2.0")
 
-        // Expected: stable plugin/runtime advance both sections; the Navigation prerelease stays Latest only.
+        // Expected: the four Compose rows advance in both sections; the Navigation prerelease stays Latest only.
         check(versionsFile.readText() == versionsMarkdown("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01"))
     },
     test("test older stable hotfix advances Stable without replacing Latest") {
-        // State: Latest is Compose 1.2.0 with Navigation 2.2.0-alpha01; Stable Navigation is 2.0.0.
+        // State: Latest has Compose 1.2.0 and Navigation 2.2.0-alpha01; Stable Navigation is 2.0.0.
+        prepareReleases(
+            release(
+                tag = "v1.2.0",
+                pluginVersion = "1.2.0",
+                composeVersion = "1.2.0",
+                material3Version = "1.2.0",
+                navigationVersion = "2.2.0-alpha01",
+            ),
+            release(
+                tag = "v1.0.1",
+                pluginVersion = "1.0.1",
+                composeVersion = "1.0.1",
+                material3Version = "1.0.1",
+                navigationVersion = "2.1.0",
+            ),
+        )
         seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
 
@@ -53,6 +130,22 @@ val tests = listOf(
     },
     test("test rerunning a release is idempotent") {
         // State: the hotfix release has not yet been generated.
+        prepareReleases(
+            release(
+                tag = "v1.2.0",
+                pluginVersion = "1.2.0",
+                composeVersion = "1.2.0",
+                material3Version = "1.2.0",
+                navigationVersion = "2.2.0-alpha01",
+            ),
+            release(
+                tag = "v1.0.1",
+                pluginVersion = "1.0.1",
+                composeVersion = "1.0.1",
+                material3Version = "1.0.1",
+                navigationVersion = "2.1.0",
+            ),
+        )
         seedVersions("1.2.0", "1.2.0", "2.0.0", "1.2.0", "1.2.0", "2.2.0-alpha01")
         runChangelog("v1.2.0", "v1.0.1")
         val firstChangelog = changelogFile.readText()
@@ -66,6 +159,22 @@ val tests = listOf(
     },
     test("test missing fixture fails without network fallback") {
         // State: the core repository's pull-request fixture is missing.
+        prepareReleases(
+            release(
+                tag = "v1.2.0",
+                pluginVersion = "1.2.0",
+                composeVersion = "1.2.0",
+                material3Version = "1.2.0",
+                navigationVersion = "2.2.0-alpha01",
+            ),
+            release(
+                tag = "v1.0.1",
+                pluginVersion = "1.0.1",
+                composeVersion = "1.0.1",
+                material3Version = "1.0.1",
+                navigationVersion = "2.1.0",
+            ),
+        )
         fixtureFolder.resolve("pull-requests/$coreRepo.json").delete()
         val output = runChangelog("v1.2.0", "v1.0.1", expectSuccess = false)
 
@@ -74,6 +183,22 @@ val tests = listOf(
     },
     test("test missing library config fails without working-copy fallback") {
         // State: the current release has no Library.kt fixture, but still has its redirection fixture.
+        prepareReleases(
+            release(
+                tag = "v1.1.0-alpha01",
+                pluginVersion = "1.1.0-alpha01",
+                composeVersion = "1.1.0-alpha01",
+                material3Version = "1.1.0-alpha01",
+                navigationVersion = "2.0.0",
+            ),
+            release(
+                tag = "v1.2.0",
+                pluginVersion = "1.2.0",
+                composeVersion = "1.2.0",
+                material3Version = "1.2.0",
+                navigationVersion = "2.2.0-alpha01",
+            ),
+        )
         fixtureFolder.resolve("versions/v1.2.0/$libraryKtPath").delete()
         val output = runChangelog("v1.1.0-alpha01", "v1.2.0", expectSuccess = false)
 
@@ -98,47 +223,68 @@ data class ChangelogTest(val name: String, val body: TestFixture.() -> Unit)
 
 fun test(name: String, body: TestFixture.() -> Unit) = ChangelogTest(name, body)
 
+data class ReleaseFixture(
+    val tag: String,
+    val pluginVersion: String,
+    val publishingVersions: Map<String, String>,
+    val redirectVersions: Map<String, String>,
+    val excludedLibraries: Set<String>,
+    val corePullRequest: Int? = null,
+    val composePullRequest: Int? = null,
+)
+
+fun release(
+    tag: String,
+    pluginVersion: String,
+    composeVersion: String,
+    material3Version: String,
+    navigationVersion: String,
+    composeJetpackVersion: String = composeVersion,
+    material3JetpackVersion: String = material3Version,
+    navigationJetpackVersion: String = navigationVersion,
+    excludedLibraries: Set<String> = setOf("COMPOSE_MATERIAL3"),
+    corePullRequest: Int? = null,
+    composePullRequest: Int? = null,
+) = ReleaseFixture(
+    tag = tag,
+    pluginVersion = pluginVersion,
+    publishingVersions = mapOf(
+        "COMPOSE" to composeVersion,
+        "COMPOSE_MATERIAL3" to material3Version,
+        "NAVIGATION" to navigationVersion,
+    ),
+    redirectVersions = mapOf(
+        "compose" to composeJetpackVersion,
+        "compose.material3" to material3JetpackVersion,
+        "navigation" to navigationJetpackVersion,
+    ),
+    excludedLibraries = excludedLibraries,
+    corePullRequest = corePullRequest,
+    composePullRequest = composePullRequest,
+)
+
 class TestFixture {
     val fixtureFolder: File = Files.createTempDirectory(scriptFile.parentFile.toPath(), "test-fixtures-").toFile()
     val changelogFile = fixtureFolder.resolve("CHANGELOG.md")
     val versionsFile = fixtureFolder.resolve("VERSIONS.md")
     val coreRepo = "JetBrains/compose-multiplatform-core"
     private val composeRepo = "JetBrains/compose-multiplatform"
-    private val libraryKtPath = ".teamcity/src/compose/Library.kt"
+    val libraryKtPath = ".teamcity/src/compose/Library.kt"
 
-    init {
-        val coreCommits = createRepository(coreRepo)
-        val composeCommits = createRepository(composeRepo) { commit ->
-            when (commit) {
-                "v1.0.0" -> writeVersions(commit, "1.0.0", "1.9.0", "1.0.0", "1.9.0")
-                "v1.1.0-alpha01" -> writeVersions(commit, "1.1.0-alpha01", "2.0.0", "1.1.0-alpha01", "2.0.0")
-                "v1.2.0" -> writeVersions(commit, "1.2.0", "2.2.0-alpha01", "1.2.0", "2.2.0-alpha01")
-                "v1.0.1" -> writeVersions(commit, "1.0.1", "2.1.0", "1.0.1", "2.1.0")
-            }
-        }
-        writePullRequests(coreRepo, coreCommits, 101)
-        writePullRequests(composeRepo, composeCommits, 201)
+    fun prepareReleases(vararg releases: ReleaseFixture) {
+        require(releases.size >= 2)
 
-        changelogFile.writeText(
-            """
-                # 1.0.0 (October 2024)
-
-                ## Components
-
-                ### Gradle plugin
-
-                `org.jetbrains.compose` version `1.0.0`
-
-                ### Libraries
-
-                | Library group | Coordinates | Based on Jetpack |
-                |---------------|-------------|------------------|
-                | Runtime | `org.jetbrains.compose.runtime:runtime*:1.0.0` | [Runtime 1.0.0](https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.0.0) |
-                | Navigation | `org.jetbrains.androidx.navigation:navigation-*:1.9.0` | [Navigation 1.9.0](https://developer.android.com/jetpack/androidx/releases/navigation#1.9.0) |
-
-                ---
-            """.trimIndent()
-        )
+        val coreCommits = createRepository(coreRepo, releases.toList())
+        val composeCommits = createRepository(composeRepo, releases.toList(), ::writeVersions)
+        val corePullRequests = releases.mapNotNull { release ->
+            release.corePullRequest?.let { release.tag to it }
+        }.toMap()
+        val composePullRequests = releases.mapNotNull { release ->
+            release.composePullRequest?.let { release.tag to it }
+        }.toMap()
+        writePullRequests(coreRepo, coreCommits, corePullRequests)
+        writePullRequests(composeRepo, composeCommits, composePullRequests)
+        writeChangelogHistory(releases.first())
     }
 
     fun close() {
@@ -147,36 +293,40 @@ class TestFixture {
 
     fun seedVersions(
         stablePlugin: String,
-        stableRuntime: String,
+        stableCompose: String,
         stableNavigation: String,
         latestPlugin: String,
-        latestRuntime: String,
+        latestCompose: String,
         latestNavigation: String,
     ) {
-        versionsFile.writeText(versionsMarkdown(stablePlugin, stableRuntime, stableNavigation, latestPlugin, latestRuntime, latestNavigation))
+        versionsFile.writeText(versionsMarkdown(stablePlugin, stableCompose, stableNavigation, latestPlugin, latestCompose, latestNavigation))
     }
 
     fun versionsMarkdown(
         stablePlugin: String?,
-        stableRuntime: String?,
+        stableCompose: String?,
         stableNavigation: String?,
         latestPlugin: String?,
-        latestRuntime: String?,
+        latestCompose: String?,
         latestNavigation: String?,
-    ) = versionSection("Stable", stablePlugin, stableRuntime, stableNavigation) + "\n" +
-            versionSection("Latest", latestPlugin, latestRuntime, latestNavigation)
+    ) = versionSection("Stable", stablePlugin, stableCompose, stableNavigation) + "\n" +
+            versionSection("Latest", latestPlugin, latestCompose, latestNavigation)
 
-    private fun versionSection(heading: String, plugin: String?, runtime: String?, navigation: String?) = buildString {
+    private fun versionSection(heading: String, plugin: String?, compose: String?, navigation: String?) = buildString {
         appendLine("# $heading")
         appendLine()
         plugin?.let {
             appendLine("`org.jetbrains.compose` version `$it`")
             appendLine()
         }
+        if (plugin == null) appendLine()
         appendLine("| Library group | Coordinates | Based on Jetpack |")
         appendLine("|---------------|-------------|------------------|")
-        runtime?.let {
+        compose?.let {
             appendLine("| Runtime | `org.jetbrains.compose.runtime:runtime*:$it` | [Runtime $it](https://developer.android.com/jetpack/androidx/releases/compose-runtime#$it) |")
+            appendLine("| UI | `org.jetbrains.compose.ui:ui*:$it` | [UI $it](https://developer.android.com/jetpack/androidx/releases/compose-ui#$it) |")
+            appendLine("| Foundation | `org.jetbrains.compose.foundation:foundation*:$it` | [Foundation $it](https://developer.android.com/jetpack/androidx/releases/compose-foundation#$it) |")
+            appendLine("| Material | `org.jetbrains.compose.material:material*:$it` | [Material $it](https://developer.android.com/jetpack/androidx/releases/compose-material#$it) |")
         }
         navigation?.let {
             appendLine("| Navigation | `org.jetbrains.androidx.navigation:navigation-*:$it` | [Navigation $it](https://developer.android.com/jetpack/androidx/releases/navigation#$it) |")
@@ -209,30 +359,33 @@ class TestFixture {
         return output.trim()
     }
 
-    private fun createRepository(repo: String, writeVersion: (String) -> Unit = {}): Map<String, String> {
+    private fun createRepository(
+        repo: String,
+        releases: List<ReleaseFixture>,
+        writeVersion: (ReleaseFixture) -> Unit = {},
+    ): Map<String, String> {
         val folder = fixtureFolder.resolve("repositories/$repo").apply { mkdirs() }
         runGit(folder, "init")
         runGit(folder, "config", "user.name", "Changelog test")
         runGit(folder, "config", "user.email", "changelog-test@example.com")
         folder.resolve("history.txt").writeText("initial\n")
-        writeVersion("v1.0.0")
+        val firstRelease = releases.first()
+        writeVersion(firstRelease)
         runGit(folder, "add", ".")
         runGit(folder, "commit", "-m", "initial release")
 
         val commits = mutableMapOf<String, String>()
-        fun release(tag: String): String {
-            folder.resolve("history.txt").appendText("$tag\n")
-            writeVersion(tag)
+        fun commitRelease(release: ReleaseFixture): String {
+            folder.resolve("history.txt").appendText("${release.tag}\n")
+            writeVersion(release)
             runGit(folder, "add", ".")
-            runGit(folder, "commit", "-m", "$tag release")
-            runGit(folder, "tag", tag)
-            return runGit(folder, "rev-parse", "HEAD").also { commits[tag] = it }
+            runGit(folder, "commit", "-m", "${release.tag} release")
+            runGit(folder, "tag", release.tag)
+            return runGit(folder, "rev-parse", "HEAD").also { commits[release.tag] = it }
         }
-        runGit(folder, "tag", "v1.0.0")
-        commits["v1.0.0"] = runGit(folder, "rev-parse", "HEAD")
-        release("v1.1.0-alpha01")
-        release("v1.2.0")
-        release("v1.0.1")
+        runGit(folder, "tag", firstRelease.tag)
+        commits[firstRelease.tag] = runGit(folder, "rev-parse", "HEAD")
+        releases.drop(1).forEach { commitRelease(it) }
         return commits
     }
 
@@ -241,9 +394,9 @@ class TestFixture {
         .replace("\"", "\\\"")
         .replace("\n", "\\n") + "\""
 
-    private fun writePullRequests(repo: String, commits: Map<String, String>, firstNumber: Int) {
-        val pulls = commits.entries.drop(1).mapIndexed { index, (tag, commit) ->
-            val number = firstNumber + index
+    private fun writePullRequests(repo: String, commits: Map<String, String>, pullRequests: Map<String, Int>) {
+        val pulls = pullRequests.map { (tag, number) ->
+            val commit = commits.getValue(tag)
             """
                 {
                   "html_url": ${jsonString("https://github.com/$repo/pull/$number")},
@@ -260,33 +413,56 @@ class TestFixture {
         }
     }
 
-    private fun writeVersions(
-        commit: String,
-        compose: String,
-        navigation: String,
-        composeRedirect: String,
-        navigationRedirect: String,
-    ) {
-        val versionsFolder = fixtureFolder.resolve("versions/$commit")
+    private fun writeVersions(release: ReleaseFixture) {
+        val versionsFolder = fixtureFolder.resolve("versions/${release.tag}")
         versionsFolder.mkdirs()
         versionsFolder.resolve(libraryKtPath).apply {
             parentFile.mkdirs()
+            val publishingVersions = release.publishingVersions.entries.joinToString("\n") { (library, version) ->
+                "    Library.$library -> \"$version\""
+            }
+            val excludedLibraries = release.excludedLibraries.joinToString(", ") { "Library.$it" }
             writeText(
                 """
                     val Library.publishingVersion: String
                         get() = when (this) {
-                            Library.COMPOSE -> "$compose"
-                            Library.NAVIGATION -> "$navigation"
+                            $publishingVersions
                         }
 
-                    val excludedLibraries = setOf(Library.COMPOSE_MATERIAL3)
+                    val excludedLibraries = setOf($excludedLibraries)
                 """.trimIndent()
             )
         }
         versionsFolder.resolve("redirectversions.toml").writeText(
+            release.redirectVersions.entries.joinToString("\n") { (library, version) ->
+                "\"androidx.$library\" = \"$version\""
+            }
+        )
+    }
+
+    private fun writeChangelogHistory(release: ReleaseFixture) {
+        val composeVersion = release.publishingVersions.getValue("COMPOSE")
+        val navigationVersion = release.publishingVersions.getValue("NAVIGATION")
+        val composeJetpackVersion = release.redirectVersions.getValue("compose")
+        val navigationJetpackVersion = release.redirectVersions.getValue("navigation")
+        changelogFile.writeText(
             """
-                "androidx.compose" = "$composeRedirect"
-                "androidx.navigation" = "$navigationRedirect"
+                # ${release.tag.removePrefix("v")} (October 2024)
+
+                ## Components
+
+                ### Gradle plugin
+
+                `org.jetbrains.compose` version `${release.pluginVersion}`
+
+                ### Libraries
+
+                | Library group | Coordinates | Based on Jetpack |
+                |---------------|-------------|------------------|
+                | Runtime | `org.jetbrains.compose.runtime:runtime*:$composeVersion` | [Runtime $composeJetpackVersion](https://developer.android.com/jetpack/androidx/releases/compose-runtime#$composeJetpackVersion) |
+                | Navigation | `org.jetbrains.androidx.navigation:navigation-*:$navigationVersion` | [Navigation $navigationJetpackVersion](https://developer.android.com/jetpack/androidx/releases/navigation#$navigationJetpackVersion) |
+
+                ---
             """.trimIndent()
         )
     }
