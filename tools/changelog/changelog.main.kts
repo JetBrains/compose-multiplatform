@@ -256,6 +256,8 @@ fun generateChangelog() {
             appendLine()
             appendLine("### Released libraries")
             appendLine()
+            appendLine("See all libraries in [VERSIONS.md](https://github.com/JetBrains/compose-multiplatform/blob/master/VERSIONS.md)")
+            appendLine()
             appendLine("| Library group | Coordinates | Based on Jetpack |")
             appendLine("|---------------|-------------|------------------|")
             libraryRows.forEach { row -> formatLibraryRow(row)?.let { appendLine(it) } }
@@ -658,16 +660,13 @@ fun newerVersionIndex(base: VersionIndex, update: VersionIndex): VersionIndex {
 }
 
 fun generateVersionsMarkdown(release: String, existingVersions: String, historicalChangelog: String): String {
-    val hasVersionSections = versionsSection(existingVersions, "Stable") != null ||
-            versionsSection(existingVersions, "Latest") != null
-    val legacyLatest = if (hasVersionSections) VersionIndex() else parseVersionIndex(existingVersions)
     val historicalLatest = parseVersionIndex(historicalChangelog)
     val historicalStable = parseVersionIndex(historicalChangelog, stableOnly = true)
     val existingStable = versionsSection(existingVersions, "Stable")?.let(::parseVersionIndex)
     val existingLatest = versionsSection(existingVersions, "Latest")?.let(::parseVersionIndex)
 
     var stable = existingStable ?: historicalStable
-    var latest = existingLatest ?: newerVersionIndex(legacyLatest, historicalLatest)
+    var latest = existingLatest ?: historicalLatest
     val current = parseVersionIndex(release)
     latest = newerVersionIndex(latest, current)
     val currentStable = current.copy(
@@ -678,6 +677,7 @@ fun generateVersionsMarkdown(release: String, existingVersions: String, historic
 
     return buildString {
         fun appendIndex(heading: String, index: VersionIndex) {
+            if (isNotEmpty()) appendLine()
             appendLine("# $heading")
             appendLine()
             index.pluginVersion?.let { appendLine("`org.jetbrains.compose` version `$it`") }
@@ -689,7 +689,6 @@ fun generateVersionsMarkdown(release: String, existingVersions: String, historic
                 val jetpackLink = "https://developer.android.com/jetpack/androidx/releases/${row.jetpackPage}#${published.redirectVersion}"
                 appendLine(formatLibraryTableRow(row, published.version, published.redirectVersion, jetpackLink))
             }
-            appendLine()
         }
 
         appendIndex("Stable", stable)
