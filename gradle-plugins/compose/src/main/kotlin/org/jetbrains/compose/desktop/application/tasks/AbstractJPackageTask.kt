@@ -46,6 +46,7 @@ import org.jetbrains.compose.desktop.application.internal.PlistKeys
 import org.jetbrains.compose.desktop.application.internal.SKIKO_LIBRARY_PATH
 import org.jetbrains.compose.desktop.application.internal.cliArg
 import org.jetbrains.compose.desktop.application.internal.executeAotTrainingRun
+import org.jetbrains.compose.desktop.application.internal.formatsInstalledByMsi
 import org.jetbrains.compose.desktop.application.internal.formatsWithModificationTimesWorkaround
 import org.jetbrains.compose.desktop.application.internal.restorePackageModificationTimes
 import org.jetbrains.compose.desktop.application.internal.files.FileCopyingProcessor
@@ -64,6 +65,7 @@ import org.jetbrains.compose.desktop.application.internal.isSkikoNativeEntry
 import org.jetbrains.compose.desktop.application.internal.javaOption
 import org.jetbrains.compose.desktop.application.internal.shouldKeepSkikoEntry
 import org.jetbrains.compose.desktop.application.internal.validation.validate
+import org.jetbrains.compose.desktop.application.internal.writeMsiTemplateSettingJarModificationTimes
 import org.jetbrains.compose.internal.utils.OS
 import org.jetbrains.compose.internal.utils.clearDirs
 import org.jetbrains.compose.internal.utils.currentOS
@@ -72,6 +74,8 @@ import org.jetbrains.compose.internal.utils.delete
 import org.jetbrains.compose.internal.utils.ioFile
 import org.jetbrains.compose.internal.utils.ioFileOrNull
 import org.jetbrains.compose.internal.utils.mkdirs
+import org.jetbrains.compose.internal.utils.packagedAppJarFilesDir
+import org.jetbrains.compose.internal.utils.packagedAppRootDir
 import org.jetbrains.compose.internal.utils.property
 import org.jetbrains.compose.internal.utils.stacktraceToString
 import org.jetbrains.kotlin.gradle.internal.ensureParentDirsCreated
@@ -649,6 +653,16 @@ abstract class AbstractJPackageTask @Inject constructor(
                     .writeToFile(jpackageResources.ioFile.resolve("product-def.plist"))
             }
         }
+
+        if (needsMsiToSetJarModificationTimes) {
+            val packagedAppRootDir = packagedAppRootDir(appImage.get(), packageName = packageName.get())
+            writeMsiTemplateSettingJarModificationTimes(
+                appJarsDir = packagedAppJarFilesDir(packagedAppRootDir).asFile,
+                javaHome = File(javaHome.get()),
+                jpackageResourceDir = jpackageResources.ioFile,
+                logger = logger
+            )
+        }
     }
 
     override fun jvmToolEnvironment(): MutableMap<String, String> =
@@ -681,6 +695,15 @@ abstract class AbstractJPackageTask @Inject constructor(
      */
     private val needsPackageModificationTimesRestored: Boolean
         get() = (targetFormat in formatsWithModificationTimesWorkaround) &&
+            targetFormat.isCompatibleWith(currentOS) &&
+            (aotConfig.orNull?.mode?.needsTrainingRun == true)
+
+    /**
+     * Whether the installer needs to set the modification times of the app's jars; see
+     * [writeMsiTemplateSettingJarModificationTimes].
+     */
+    private val needsMsiToSetJarModificationTimes: Boolean
+        get() = (targetFormat in formatsInstalledByMsi) &&
             targetFormat.isCompatibleWith(currentOS) &&
             (aotConfig.orNull?.mode?.needsTrainingRun == true)
 

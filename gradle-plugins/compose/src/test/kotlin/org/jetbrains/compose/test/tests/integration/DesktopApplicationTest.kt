@@ -914,6 +914,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             checkMacAppRunsFromDmg(release)
             checkMacAppRunsFromPkg(release)
             checkLinuxAppRunsFromPackages(release)
+            checkWindowsAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -997,6 +998,7 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             checkMacAppRunsFromDmg(release)
             checkMacAppRunsFromPkg(release)
             checkLinuxAppRunsFromPackages(release)
+            checkWindowsAppRunsFromPackages(release)
 
             gradle(runDistributableTaskName).checks {
                 check.taskSuccessful(runDistributableTaskName)
@@ -1039,6 +1041,48 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                 check.taskSuccessful(":packageReleaseRpm")
             }
             checkLinuxPackagesHaveAppImageModificationTimes(release = true)
+        }
+    }
+
+    /**
+     * Checks that the MSI and EXE set the exact modification times of the app's jars.
+     *
+     * The jars are given a time an MSI can't store (it only has a 2-second precision), so the installed jars can only
+     * have it if the installer sets it.
+     */
+    @Test
+    fun testMsiAndExeSetJarModificationTimes() {
+        Assumptions.assumeTrue(currentOS == OS.Windows)
+
+        val jarTime = 1_700_000_001_234L
+        with(aotProject(AotMode.AotPrebuild, javaVersion = 25)) {
+            file("build.gradle.kts").appendOnNewLine(
+                """
+                afterEvaluate {
+                    tasks.named("createReleaseDistributable") {
+                        val appDir = layout.buildDirectory.dir("compose/binaries/main-release/app/simple/app")
+                        doLast {
+                            appDir.get().asFile.listFiles()!!
+                                .filter { it.extension == "jar" }
+                                .forEach { check(it.setLastModified($jarTime)) }
+                        }
+                    }
+                }
+                """.trimIndent()
+            )
+
+            gradle(":packageReleaseMsi", ":packageReleaseExe").checks {
+                check.taskSuccessful(":packageReleaseMsi")
+                check.taskSuccessful(":packageReleaseExe")
+            }
+
+            val jarTimes = listOf("msi", "exe").associateWith { format ->
+                extractWindowsPackage(format, release = true).walk()
+                    .filter { (it.extension == "jar") && (it.parentFile.name == "app") }
+                    .map { it.lastModified() }
+                    .toSet()
+            }
+            assertEquals(mapOf("msi" to setOf(jarTime), "exe" to setOf(jarTime)), jarTimes)
         }
     }
 
@@ -1209,6 +1253,65 @@ class DesktopApplicationTest : GradlePluginTestBase() {
             }
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n\n"))
+    }
+
+    /**
+     * Checks that the Windows app runs from the packaged MSI and EXE.
+     *
+     * The packages are extracted rather than installed; like installing, extracting runs the step that sets the
+     * modification times of the jars. The test project is configured with `exitAppOnAotFailure = true`, so this also checks
+     * that the app's class archive can be used when the app is installed from the packages.
+     */
+    private fun TestProject.checkWindowsAppRunsFromPackages(release: Boolean) {
+        if (currentOS != OS.Windows) return
+
+        // Check all the packages before failing, to report all the broken ones
+        val failures = listOf("msi", "exe").mapNotNull { format ->
+            val extractedDir = extractWindowsPackage(format, release)
+            val launcher = extractedDir.walk().single { file ->
+                file.isFile && (file.extension == "exe") &&
+                    file.resolveSibling("app/${file.nameWithoutExtension}.cfg").isFile
+            }
+            val result = runProcess(tool = launcher, args = emptyList(), checkExitCodeIsNormal = false)
+            when {
+                result.exitCode != 0 ->
+                    "Running the app from the $format package failed:\n${result.out}\n${result.err}"
+                "Running app to create archive: false" !in result.out ->
+                    "Unexpected output when running the app from the $format package:\n${result.out}"
+                else -> null
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n\n"))
+    }
+
+    /**
+     * Extracts the packaged MSI or EXE with Windows Installer, without installing it, and returns the directory it was
+     * extracted into.
+     */
+    private fun TestProject.extractWindowsPackage(format: String, release: Boolean): File {
+        val packageFile = binariesDir(release).resolve(format).listFiles { file -> file.extension == format }!!.single()
+        val msi = if (format == "msi") packageFile else extractMsiFromExe(packageFile)
+        val extractedDir = file("build/extracted-$format").apply { deleteRecursively() }
+        runProcess(
+            tool = File(System.getenv("SystemRoot"), "System32/msiexec.exe"),
+            args = listOf("/a", msi.absolutePath, "/qn", "TARGETDIR=${extractedDir.absolutePath}")
+        )
+        return extractedDir
+    }
+
+    /**
+     * Extracts the MSI embedded in the EXE package, which is just a wrapper that runs it.
+     */
+    private fun TestProject.extractMsiFromExe(exe: File): File {
+        val bytes = exe.readBytes()
+        // The signature of the compound file format, which MSI files use
+        val signature = listOf(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1).map { it.toByte() }
+        val msiStart = (0..bytes.size - signature.size).first { start ->
+            signature.indices.all { bytes[start + it] == signature[it] }
+        }
+        return file("build/embedded.msi").apply {
+            outputStream().use { it.write(bytes, msiStart, bytes.size - msiStart) }
+        }
     }
 
     private val linuxPackageFormats = listOf("deb", "rpm")

@@ -3,6 +3,8 @@ package org.jetbrains.compose.desktop.application.internal
 import org.gradle.api.file.Directory
 import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.AotConfiguration
+import org.jetbrains.compose.internal.utils.OS
+import org.jetbrains.compose.internal.utils.currentOS
 import org.jetbrains.compose.internal.utils.executePackagedApp
 import org.jetbrains.compose.internal.utils.packagedAppJarFilesDir
 import org.jetbrains.compose.internal.utils.packagedAppRootDir
@@ -29,6 +31,10 @@ internal fun ExecOperations.executeAotTrainingRun(
     val appDir = packagedAppJarFilesDir(packagedRootDir)
     val cfgFile = appDir.asFile.resolve("$packageName.cfg")
     val cfgFileTempCopy = File(cfgFile.parentFile, "${cfgFile.name}.tmp")
+
+    if (currentOS == OS.Windows) {
+        unifyJarModificationTimesForMsi(appDir.asFile)
+    }
 
     // Save the cfg file before making changes for the archive-creating run
     Files.copy(cfgFile.toPath(), cfgFileTempCopy.toPath(), StandardCopyOption.REPLACE_EXISTING)
