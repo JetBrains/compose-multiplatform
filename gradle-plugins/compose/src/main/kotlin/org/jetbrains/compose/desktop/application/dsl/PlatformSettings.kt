@@ -62,7 +62,8 @@ abstract class NativeApplicationMacOSPlatformSettings : AbstractMacOSPlatformSet
 
 }
 
-abstract class JvmMacOSPlatformSettings : AbstractMacOSPlatformSettings() {
+abstract class JvmMacOSPlatformSettings :
+    AbstractMacOSPlatformSettings(), JvmPlatformSettings by JvmPlatformSettingsImpl() {
     var dockName: String? = null
     var setDockNameSameAsPackageName: Boolean = true
     var appStore: Boolean = false
@@ -85,7 +86,8 @@ open class InfoPlistSettings {
     var extraKeysRawXml: String? = null
 }
 
-abstract class LinuxPlatformSettings : AbstractPlatformSettings() {
+abstract class LinuxPlatformSettings :
+    AbstractPlatformSettings(), JvmPlatformSettings by JvmPlatformSettingsImpl() {
     var shortcut: Boolean = false
     var packageName: String? = null
     var appRelease: String? = null
@@ -97,7 +99,8 @@ abstract class LinuxPlatformSettings : AbstractPlatformSettings() {
     var rpmPackageVersion: String? = null
 }
 
-abstract class WindowsPlatformSettings : AbstractPlatformSettings() {
+abstract class WindowsPlatformSettings :
+    AbstractPlatformSettings(), JvmPlatformSettings by JvmPlatformSettingsImpl() {
     var console: Boolean = false
     var dirChooser: Boolean = true
     var perUserInstall: Boolean = false

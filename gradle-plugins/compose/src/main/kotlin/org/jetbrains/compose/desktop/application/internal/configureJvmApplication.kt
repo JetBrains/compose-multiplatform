@@ -73,7 +73,7 @@ private fun JvmApplicationContext.configureCommonJvmDesktopTasks(): CommonJvmDes
     ) {
         dependsOn(checkRuntime)
         javaHome.set(app.javaHomeProvider)
-        modules.set(provider { app.nativeDistributions.modules })
+        modules.set(provider { this@configureCommonJvmDesktopTasks.modules })
 
         useAppRuntimeFiles { (jarFiles, mainJar) ->
             files.from(jarFiles)
@@ -111,7 +111,7 @@ private fun JvmApplicationContext.configurePackagingTasks(
     ) {
         dependsOn(commonTasks.checkRuntime)
         javaHome.set(app.javaHomeProvider)
-        modules.set(provider { app.nativeDistributions.modules })
+        modules.set(provider { this@configurePackagingTasks.modules })
         includeAllModules.set(provider { app.nativeDistributions.includeAllModules })
         javaRuntimePropertiesFile.set(commonTasks.checkRuntime.flatMap { it.javaRuntimePropertiesFile })
         stripJreFonts.set(app.nativeDistributions.stripJreFonts)
@@ -310,7 +310,7 @@ private fun JvmApplicationContext.configurePackageTask(
 
     app.nativeDistributions.let { executables ->
         packageTask.packageName.set(packageNameProvider)
-        packageTask.packageDescription.set(nullableProvider { executables.description })
+        packageTask.packageDescription.set(nullableProvider { description })
         packageTask.packageCopyright.set(nullableProvider { executables.copyright })
         packageTask.packageVendor.set(nullableProvider { executables.vendor })
         packageTask.packageVersion.set(packageVersionFor(packageTask.targetFormat))
@@ -337,9 +337,15 @@ private fun JvmApplicationContext.configurePackageTask(
 
     packageTask.launcherMainClass.set(nullableProvider { app.mainClass })
     packageTask.launcherJvmArgs.set(
-        provider { defaultJvmArgs + buildType.aot.runtimeJvmArgs + app.jvmArgs }
+        provider {
+            buildList {
+                addAll(defaultJvmArgs)
+                addAll(buildType.aot.runtimeJvmArgs)
+                addAll(jvmArgs)
+            }
+        }
     )
-    packageTask.launcherArgs.set(provider { app.args })
+    packageTask.launcherArgs.set(provider { args })
 }
 
 internal fun JvmApplicationContext.configureCommonNotarizationSettings(
@@ -426,7 +432,7 @@ private fun JvmApplicationContext.configureRunTask(
 
     exec.mainClass.set(nullableProvider { app.mainClass })
     exec.executable(javaExecutable(app.javaHome))
-    exec.jvmArgs = arrayListOf<String>().apply {
+    exec.jvmArgs = buildList {
         addAll(defaultJvmArgs)
 
         if (currentOS == OS.MacOS) {
@@ -434,11 +440,11 @@ private fun JvmApplicationContext.configureRunTask(
             if (file != null) add("-Xdock:icon=$file")
         }
 
-        addAll(app.jvmArgs)
+        addAll(jvmArgs)
         val appResourcesDir = prepareAppResources.get().destinationDir
         add("-D$APP_RESOURCES_DIR=${appResourcesDir.absolutePath}")
     }
-    exec.args = app.args
+    exec.args = args
 
     if (runProguard != null) {
         exec.dependsOn(runProguard)

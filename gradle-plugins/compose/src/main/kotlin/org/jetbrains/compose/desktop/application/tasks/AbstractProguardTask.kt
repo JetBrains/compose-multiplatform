@@ -148,7 +148,7 @@ abstract class AbstractProguardTask : AbstractComposeDesktopTask() {
         }
 
         val javaBinary = jvmToolFile(toolName = "java", javaHome = javaHome)
-        val args = arrayListOf<String>().apply {
+        val args = buildList {
             val maxHeapSize = maxHeapSize.orNull
             if (maxHeapSize != null) {
                 add("-Xmx$maxHeapSize")

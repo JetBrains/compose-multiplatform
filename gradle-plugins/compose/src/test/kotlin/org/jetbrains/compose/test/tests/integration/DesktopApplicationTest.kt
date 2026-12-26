@@ -1241,6 +1241,121 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun buildTypeArgs(): Unit = with(testProject("application/jvmKotlinDsl")) {
+        file("build.gradle.kts").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        args += "common"
+                        jvmArgs += "-Dtest.common"
+                        buildTypes.release {
+                            args += "release1"
+                            args("release2")
+                            jvmArgs += "-Dtest.release1"
+                            jvmArgs("-Dtest.release2")
+                        }
+                    }
+                }
+
+                afterEvaluate {
+                    fun printArgs(taskName: String, args: List<String>, jvmArgs: List<String>) {
+                        println("args of ${'$'}taskName: ${'$'}args")
+                        println("jvmArgs of ${'$'}taskName: ${'$'}{jvmArgs.filter { it.startsWith("-Dtest.") }}")
+                    }
+
+                    tasks.withType<JavaExec>().forEach { printArgs(it.name, it.args.orEmpty(), it.jvmArgs.orEmpty()) }
+                    tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().forEach {
+                        printArgs(it.name, it.launcherArgs.get(), it.launcherJvmArgs.get())
+                    }
+                }
+            """.trimIndent()
+        )
+
+        gradle("help").checks {
+            for (taskName in listOf("run", "packageDmg")) {
+                check.logContains("\nargs of $taskName: [common]")
+                check.logContains("jvmArgs of $taskName: [-Dtest.common]")
+            }
+            for (taskName in listOf("runRelease", "packageReleaseDmg")) {
+                check.logContains("\nargs of $taskName: [common, release1, release2]")
+                check.logContains("jvmArgs of $taskName: [-Dtest.common, -Dtest.release1, -Dtest.release2]")
+            }
+        }
+    }
+
+    @Test
+    fun perOsSettings(): Unit = with(testProject("application/jvmKotlinDsl")) {
+        fun osSettings(os: String) = """
+            $os {
+                args += "$os-arg1"
+                args("$os-arg2")
+                jvmArgs += "-Dtest.$os-1"
+                jvmArgs("-Dtest.$os-2")
+                modules += "test.$os.module1"
+                modules("test.$os.module2")
+                description = "$os description"
+            }
+        """
+
+        file("build.gradle.kts").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        args += "common-arg"
+                        jvmArgs += "-Dtest.common"
+                        buildTypes.release {
+                            args += "release-arg"
+                            jvmArgs += "-Dtest.release"
+                        }
+                        nativeDistributions {
+                            modules("test.common.module")
+                            description = "Common description"
+                            ${osSettings("macOS")}
+                            ${osSettings("windows")}
+                            ${osSettings("linux")}
+                        }
+                    }
+                }
+
+                afterEvaluate {
+                    fun List<String>.testValues() = filter { it.startsWith("-Dtest.") || it.startsWith("test.") }
+
+                    tasks.named<JavaExec>("runRelease").get().let {
+                        println("run args: ${'$'}{it.args}")
+                        println("run jvmArgs: ${'$'}{it.jvmArgs.orEmpty().testValues()}")
+                    }
+                    tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>()
+                        .getByName("packageReleaseDmg").let {
+                        println("package args: ${'$'}{it.launcherArgs.get()}")
+                        println("package jvmArgs: ${'$'}{it.launcherJvmArgs.get().testValues()}")
+                        println("package description: ${'$'}{it.packageDescription.get()}")
+                    }
+                    tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>()
+                        .getByName("createRuntimeImage").let {
+                        println("runtime image modules: ${'$'}{it.modules.get().testValues()}")
+                    }
+                }
+            """.trimIndent()
+        )
+
+        val os = when (currentOS) {
+            OS.MacOS -> "macOS"
+            OS.Windows -> "windows"
+            OS.Linux -> "linux"
+        }
+        val args = "[common-arg, $os-arg1, $os-arg2, release-arg]"
+        val jvmArgs = "[-Dtest.common, -Dtest.$os-1, -Dtest.$os-2, -Dtest.release]"
+        gradle("help").checks {
+            check.logContains("run args: $args")
+            check.logContains("run jvmArgs: $jvmArgs")
+            check.logContains("package args: $args")
+            check.logContains("package jvmArgs: $jvmArgs")
+            check.logContains("package description: $os description")
+            check.logContains("runtime image modules: [test.common.module, test.$os.module1, test.$os.module2]")
+        }
+    }
+
+    @Test
     fun outerDslScopeIsNotImplicitlyAccessible(): Unit = with(testProject("application/jvmKotlinDsl")) {
         val buildFile = file("build.gradle.kts")
         val originalBuildScript = buildFile.readText()
