@@ -13,8 +13,8 @@ import org.jetbrains.compose.internal.utils.registerTask
 internal fun configureDesktop(project: Project, desktopExtension: DesktopExtension) {
     if (desktopExtension._isJvmApplicationInitialized) {
         val appInternal = desktopExtension.application as JvmApplicationInternal
-        val defaultBuildType = appInternal.data.buildTypes.default
-        val appData = JvmApplicationContext(project, appInternal, defaultBuildType)
+        val devBuildType = appInternal.data.buildTypes.dev
+        val appData = JvmApplicationContext(project, appInternal, devBuildType)
         appData.configureJvmApplication()
     }
 
