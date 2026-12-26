@@ -11,6 +11,7 @@ import org.gradle.api.model.ObjectFactory
 import java.io.File
 import javax.inject.Inject
 
+@ComposeDesktopDsl
 abstract class AbstractPlatformSettings {
     @get:Inject
     internal abstract val objects: ObjectFactory
@@ -79,6 +80,7 @@ abstract class JvmMacOSPlatformSettings : AbstractMacOSPlatformSettings() {
     }
 }
 
+@ComposeDesktopDsl
 open class InfoPlistSettings {
     var extraKeysRawXml: String? = null
 }

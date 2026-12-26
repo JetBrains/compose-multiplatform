@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.Family
 import javax.inject.Inject
 
+@ComposeDesktopDsl
 abstract class NativeApplication @Inject constructor(
     @Suppress("unused")
     val name: String,

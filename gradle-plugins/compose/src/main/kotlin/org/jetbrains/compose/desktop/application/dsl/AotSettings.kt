@@ -12,6 +12,7 @@ import java.io.Serializable
  * startup and JIT warmup by creating a "class archive" that helps the JVM
  * load and JIT-compile classes faster.
  */
+@ComposeDesktopDsl
 abstract class AotConfiguration : Serializable {
     /**
      * The AOT mode to use.

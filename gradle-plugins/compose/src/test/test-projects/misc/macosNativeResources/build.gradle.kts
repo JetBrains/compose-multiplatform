@@ -47,8 +47,8 @@ compose.desktop {
             }.toTypedArray()
         )
         distributions {
+            targetFormats(TargetFormat.Dmg)
             macOS {
-                targetFormats(TargetFormat.Dmg)
                 packageName = "Test Resources"
                 packageVersion = "1.0.0"
             }
