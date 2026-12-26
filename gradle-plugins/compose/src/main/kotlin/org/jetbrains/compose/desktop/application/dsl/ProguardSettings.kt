@@ -13,6 +13,7 @@ import javax.inject.Inject
 
 private const val DEFAULT_PROGUARD_VERSION = "7.8.0"
 
+@ComposeDesktopDsl
 abstract class ProguardSettings @Inject constructor(
     objects: ObjectFactory,
 ) {

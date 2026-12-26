@@ -1240,6 +1240,47 @@ class DesktopApplicationTest : GradlePluginTestBase() {
         return extractedDir
     }
 
+    @Test
+    fun outerDslScopeIsNotImplicitlyAccessible(): Unit = with(testProject("application/jvmKotlinDsl")) {
+        val buildFile = file("build.gradle.kts")
+        val originalBuildScript = buildFile.readText()
+
+        fun setApplicationConfiguration(configuration: String) = buildFile.writeText(
+            "$originalBuildScript\ncompose.desktop { application { $configuration } }"
+        )
+
+        fun checkFails(configuration: String, inaccessibleMember: String) {
+            setApplicationConfiguration(configuration)
+            gradleFailure("help").checks {
+                check.logContainsMatch(Regex("'[^']*\\b$inaccessibleMember\\b[^']*' cannot be called in this context"))
+            }
+        }
+
+        checkFails("""buildTypes.release { mainClass = "Main" }""", "mainClass")
+        checkFails("""buildTypes.release.proguard { mainClass = "Main" }""", "mainClass")
+        checkFails("""nativeDistributions { macOS { vendor = "Test" } }""", "vendor")
+        checkFails("""nativeDistributions { windows { packageName = "Test" } }""", "packageName")
+        checkFails("""nativeDistributions { macOS { signing { bundleID = "test" } } }""", "bundleID")
+
+        // Explicit access to the outer scope, and implicit access to the project, are allowed
+        setApplicationConfiguration(
+            """
+                nativeDistributions {
+                    windows {
+                        this@nativeDistributions.packageName = "Test"
+                        iconFile.set(rootProject.file("icon.ico"))
+                    }
+                }
+                buildTypes.release.proguard {
+                    maxHeapSize.set(providers.gradleProperty("test.maxHeapSize"))
+                }
+            """.trimIndent()
+        )
+        gradle("help").checks {
+            check.taskSuccessful(":help")
+        }
+    }
+
     private fun TestProject.enableJoinOutputJars() {
         val enableJoinOutputJars = """
                     compose.desktop {

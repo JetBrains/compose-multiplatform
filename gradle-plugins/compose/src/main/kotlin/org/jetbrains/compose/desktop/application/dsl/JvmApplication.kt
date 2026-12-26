@@ -11,6 +11,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.SourceSet
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 
+@ComposeDesktopDsl
 abstract class JvmApplication {
     abstract fun from(from: SourceSet)
     abstract fun from(from: KotlinTarget)

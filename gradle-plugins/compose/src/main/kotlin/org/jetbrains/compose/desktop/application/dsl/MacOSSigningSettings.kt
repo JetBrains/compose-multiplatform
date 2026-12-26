@@ -14,6 +14,7 @@ import org.jetbrains.compose.desktop.application.internal.ComposeProperties
 import org.jetbrains.compose.internal.utils.property
 import javax.inject.Inject
 
+@ComposeDesktopDsl
 abstract class MacOSSigningSettings {
     @get:Inject
     protected abstract val objects: ObjectFactory

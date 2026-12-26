@@ -12,6 +12,7 @@ import org.gradle.api.model.ObjectFactory
 import java.util.*
 import javax.inject.Inject
 
+@ComposeDesktopDsl
 abstract class AbstractDistributions {
     @get:Inject
     internal abstract val objects: ObjectFactory

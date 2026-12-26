@@ -11,6 +11,7 @@ import org.jetbrains.compose.internal.utils.new
 import java.io.Serializable
 import javax.inject.Inject
 
+@ComposeDesktopDsl
 abstract class JvmApplicationBuildTypes @Inject constructor(
     objects: ObjectFactory
 ): Serializable {
@@ -34,6 +35,7 @@ abstract class JvmApplicationBuildTypes @Inject constructor(
     internal val all: List<JvmApplicationBuildType> = listOf(default, release)
 }
 
+@ComposeDesktopDsl
 abstract class JvmApplicationBuildType @Inject constructor(
     /**
      * A classifier distinguishes tasks and directories of one build type from another.
