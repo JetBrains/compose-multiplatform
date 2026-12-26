@@ -44,6 +44,26 @@ abstract class JvmApplicationBuildType @Inject constructor(
     internal val classifier: String,
     objects: ObjectFactory,
 ) {
+    /**
+     * Additional arguments to pass to the main function of the application built with this build type.
+     *
+     * They are passed after the ones specified in [JvmApplication.args] and [JvmPlatformSettings.args].
+     */
+    val args: MutableList<String> = mutableListOf()
+    fun args(vararg args: String) {
+        this.args.addAll(args)
+    }
+
+    /**
+     * Additional arguments to pass to the JVM when running the application built with this build type.
+     *
+     * They are passed after the ones specified in [JvmApplication.jvmArgs] and [JvmPlatformSettings.jvmArgs].
+     */
+    val jvmArgs: MutableList<String> = mutableListOf()
+    fun jvmArgs(vararg jvmArgs: String) {
+        this.jvmArgs.addAll(jvmArgs)
+    }
+
     val proguard: ProguardSettings = objects.new()
     fun proguard(fn: Action<ProguardSettings>) {
         fn.execute(proguard)

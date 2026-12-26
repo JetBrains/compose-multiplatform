@@ -11,10 +11,13 @@ import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
 import org.jetbrains.compose.desktop.application.dsl.JvmApplicationBuildType
 import org.jetbrains.compose.desktop.application.dsl.JvmApplicationBuildTypes
+import org.jetbrains.compose.desktop.application.dsl.JvmPlatformSettings
 import org.jetbrains.compose.internal.KOTLIN_JVM_PLUGIN_ID
 import org.jetbrains.compose.internal.KOTLIN_MPP_PLUGIN_ID
 import org.jetbrains.compose.internal.javaSourceSets
 import org.jetbrains.compose.internal.mppExt
+import org.jetbrains.compose.internal.utils.OS
+import org.jetbrains.compose.internal.utils.currentOS
 import org.jetbrains.compose.internal.utils.joinDashLowercaseNonEmpty
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 
@@ -37,6 +40,51 @@ internal data class JvmApplicationContext(
 
     val buildTypes: JvmApplicationBuildTypes
         get() = appInternal.buildTypes
+
+    /**
+     * The settings specific to the current OS, which is always also the target OS.
+     */
+    private val currentPlatformSettings: JvmPlatformSettings
+        get() = when (currentOS) {
+            OS.Linux -> app.nativeDistributions.linux
+            OS.Windows -> app.nativeDistributions.windows
+            OS.MacOS -> app.nativeDistributions.macOS
+        }
+
+    /**
+     * The arguments to pass to the application, for the current OS and build type.
+     */
+    val args: List<String>
+        get() = buildList {
+            addAll(app.args)
+            addAll(currentPlatformSettings.args)
+            addAll(buildType.args)
+        }
+
+    /**
+     * The user-specified arguments to pass to the JVM, for the current OS and build type.
+     */
+    val jvmArgs: List<String>
+        get() = buildList {
+            addAll(app.jvmArgs)
+            addAll(currentPlatformSettings.jvmArgs)
+            addAll(buildType.jvmArgs)
+        }
+
+    /**
+     * The JDK modules to include in the runtime image, for the current OS.
+     */
+    val modules: List<String>
+        get() = buildList {
+            addAll(app.nativeDistributions.modules)
+            addAll(currentPlatformSettings.modules)
+        }
+
+    /**
+     * The application's description, for the current OS.
+     */
+    val description: String?
+        get() = currentPlatformSettings.description ?: app.nativeDistributions.description
 
     fun <T : Task> T.useAppRuntimeFiles(fn: T.(JvmApplicationRuntimeFiles) -> Unit) {
         val runtimeFiles = app.jvmApplicationRuntimeFilesProvider?.jvmApplicationRuntimeFiles(project)

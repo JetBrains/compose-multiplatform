@@ -49,7 +49,7 @@ abstract class AbstractSuggestModulesTask : AbstractComposeDesktopTask() {
         val jtool = jvmToolFile("jdeps", javaHome = javaHome)
 
         fileOperations.clearDirs(workingDir)
-        val args = arrayListOf<String>().apply {
+        val args = buildList {
             add("--print-module-deps")
             add("--ignore-missing-deps")
             add("--multi-release")
