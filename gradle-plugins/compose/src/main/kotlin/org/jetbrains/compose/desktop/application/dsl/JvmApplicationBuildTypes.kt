@@ -16,15 +16,20 @@ abstract class JvmApplicationBuildTypes @Inject constructor(
     objects: ObjectFactory
 ): Serializable {
     /**
-     * The default build type does not have a classifier
-     * to preserve compatibility with tasks, existing before
-     * the introduction of the release build type,
-     * e.g. we don't want to break existing packageDmg,
-     * createDistributable tasks after the introduction
-     * of packageReleaseDmg and createReleaseDistributable tasks.
+     * The build type of the tasks that don't have a build type in their name, e.g. `run`, `createDistributable` and
+     * `packageDmg`.
      */
-    internal val default: JvmApplicationBuildType = objects.new("")
+    // It does not have a classifier, to preserve compatibility with the tasks that existed before the introduction of
+    // the release build type.
+    val dev: JvmApplicationBuildType = objects.new("")
+    fun dev(fn: Action<JvmApplicationBuildType>) {
+        fn.execute(dev)
+    }
 
+    /**
+     * The build type of the tasks that have "Release" in their name, e.g. `runRelease`, `createReleaseDistributable`
+     * and `packageReleaseDmg`.
+     */
     val release: JvmApplicationBuildType = objects.new<JvmApplicationBuildType>("release").apply {
         proguard.isEnabled.set(true)
     }
@@ -32,7 +37,7 @@ abstract class JvmApplicationBuildTypes @Inject constructor(
         fn.execute(release)
     }
 
-    internal val all: List<JvmApplicationBuildType> = listOf(default, release)
+    internal val all: List<JvmApplicationBuildType> = listOf(dev, release)
 }
 
 @ComposeDesktopDsl

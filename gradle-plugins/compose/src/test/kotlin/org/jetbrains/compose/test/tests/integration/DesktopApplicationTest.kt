@@ -185,6 +185,28 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun proguardInDevBuildType(): Unit = with(testProject("application/proguard")) {
+        file("build.gradle").appendOnNewLine(
+            """
+                compose.desktop {
+                    application {
+                        buildTypes.dev.proguard {
+                            isEnabled().set(true)
+                            configurationFiles.from("rules.pro")
+                        }
+                    }
+                }
+            """.trimIndent()
+        )
+
+        gradle(":runDistributable").checks {
+            check.taskSuccessful(":proguardJars")
+            check.taskSuccessful(":runDistributable")
+            assertEqualTextFiles(file("main-methods.actual.txt"), file("main-methods.expected.txt"))
+        }
+    }
+
+    @Test
     fun proguardMaxHeapSize(): Unit = with(testProject("application/proguard")) {
         file("build.gradle").appendOnNewLine(
             """
@@ -829,12 +851,14 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     private fun aotProject(
         aotMode: AotMode,
         javaVersion: Int,
-        javaVendor: JvmVendor.KnownJvmVendor = JvmVendor.KnownJvmVendor.AMAZON
+        javaVendor: JvmVendor.KnownJvmVendor = JvmVendor.KnownJvmVendor.AMAZON,
+        buildType: String = "release"
     ) : TestProject {
         return testProject("application/aot").apply {
             file("build.gradle.kts").modify {
                 it
                     .replace("%AOT_MODE%", "AotMode.$aotMode")
+                    .replace("buildTypes.release", "buildTypes.$buildType")
                     .replace("%JAVA_VERSION%", "$javaVersion")
                     .replace("%JVM_VENDOR%", javaVendor.name)
             }
@@ -1241,6 +1265,21 @@ class DesktopApplicationTest : GradlePluginTestBase() {
     }
 
     @Test
+    fun testAppCdsInDevBuildType(): Unit =
+        with(aotProject(AotMode.AppCdsPrebuild, javaVersion = 21, buildType = "dev")) {
+            gradle(":createDistributable").checks {
+                check.taskSuccessful(":createDistributableImpl")
+                check.logContains("Running app to create archive: true")
+            }
+            checkMacAppSignatureIsValid(release = false)
+            gradle(":runDistributable").checks {
+                check.taskSuccessful(":runDistributable")
+                check.logContainsMatch(appCdsLoggedArchivePathRegex)
+                check.logContains("Running app to create archive: false")
+            }
+        }
+
+    @Test
     fun buildTypeArgs(): Unit = with(testProject("application/jvmKotlinDsl")) {
         file("build.gradle.kts").appendOnNewLine(
             """
@@ -1248,6 +1287,10 @@ class DesktopApplicationTest : GradlePluginTestBase() {
                     application {
                         args += "common"
                         jvmArgs += "-Dtest.common"
+                        buildTypes.dev {
+                            args += "dev"
+                            jvmArgs += "-Dtest.dev"
+                        }
                         buildTypes.release {
                             args += "release1"
                             args("release2")
@@ -1273,8 +1316,8 @@ class DesktopApplicationTest : GradlePluginTestBase() {
 
         gradle("help").checks {
             for (taskName in listOf("run", "packageDmg")) {
-                check.logContains("\nargs of $taskName: [common]")
-                check.logContains("jvmArgs of $taskName: [-Dtest.common]")
+                check.logContains("\nargs of $taskName: [common, dev]")
+                check.logContains("jvmArgs of $taskName: [-Dtest.common, -Dtest.dev]")
             }
             for (taskName in listOf("runRelease", "packageReleaseDmg")) {
                 check.logContains("\nargs of $taskName: [common, release1, release2]")

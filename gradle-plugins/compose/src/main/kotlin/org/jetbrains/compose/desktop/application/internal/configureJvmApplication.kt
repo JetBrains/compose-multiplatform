@@ -197,7 +197,7 @@ private fun JvmApplicationContext.configurePackagingTasks(
         dependsOn(packageFormats)
     }
 
-    if (buildType === app.buildTypes.default) {
+    if (buildType === app.buildTypes.dev) {
         // todo: remove
         tasks.register<DefaultTask>("package") {
             dependsOn(packageForCurrentOS)
