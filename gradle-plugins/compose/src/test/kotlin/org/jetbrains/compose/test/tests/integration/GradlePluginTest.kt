@@ -155,8 +155,8 @@ class GradlePluginTest : GradlePluginTestBase() {
         }
     }
 
-    // Note: we can't test non-jvm targets with Kotlin older than 2.4.0, because of klib abi version bump in 2.4.0
-    private val oldestSupportedKotlinMultiplatformVersion = "2.4.0"
+    // Note: we can't test non-jvm targets with Kotlin older than 2.5.0, because of klib abi version bump in 2.5.0
+    private val oldestSupportedKotlinMultiplatformVersion = "2.5.0"
 
     @Test
     fun testOldestKotlinJsMpp() = with(

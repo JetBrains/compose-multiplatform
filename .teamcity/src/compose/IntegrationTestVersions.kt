@@ -2,7 +2,7 @@ package compose
 
 
 object IntegrationTestVersions {
-    val kotlin = "2.4.20"
+    val kotlin = "2.5.0"
     val kotlinForExamples = kotlin
     val kotlinForGradleTests = kotlin
     val kotlinForMavenProjectTemplate = kotlin
