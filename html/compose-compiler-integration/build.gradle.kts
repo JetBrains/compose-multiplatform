@@ -1,4 +1,5 @@
 import org.jetbrains.compose.gradle.standardConf
+import kotlin.concurrent.thread
 
 plugins {
     kotlin("multiplatform")
@@ -97,16 +98,24 @@ private fun build(
     val proc = try {
         ProcessBuilder(command)
             .directory(directory)
-            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .redirectErrorStream(true)
             .start()
     } catch (e: Exception) {
         throw GradleException("Failed to start Gradle process. Command: ${command.joinToString(" ")}", e)
     }
 
+    // Print the process output to the build log as it arrives
+    val outputPrinter = thread(isDaemon = true, name = "compose-compiler-integration-$caseName") {
+        proc.inputStream.bufferedReader().forEachLine { println(it) }
+    }
+
     val finished = proc.waitFor(10, TimeUnit.MINUTES)
     if (!finished) {
         proc.destroyForcibly()
+    }
+    outputPrinter.join(TimeUnit.SECONDS.toMillis(30))
+
+    if (!finished) {
         throw GradleException("Gradle process timed out for $caseName. Command: ${command.joinToString(" ")}")
     }
 
