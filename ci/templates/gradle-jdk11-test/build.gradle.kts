@@ -16,6 +16,12 @@ repositories {
 
 val composeVersion = providers.gradleProperty("compose.version").get()
 
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xallow-pre-17-runtime-jdk")
+    }
+}
+
 dependencies {
     // Root KMP artifacts (not `-desktop` platform ones): resolve via the root `.module`
     // metadata (available-at -> platform modules). This is the dependency style
