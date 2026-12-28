@@ -21,7 +21,6 @@ object Task2HTMLTest : BuildType({
     name = "2. HTML. Test"
 
     buildNumberPattern = "%version.COMPOSE%"
-    artifactRules = "html/compose-compiler-integration/build/temp/cloned-*/build.log => compose-compiler-integration-logs.zip"
 
     params {
         param("version.COMPOSE", "${Task0GenerateVersion.depParamRefs["version.COMPOSE"]}")

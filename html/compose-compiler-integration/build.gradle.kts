@@ -1,4 +1,5 @@
 import org.jetbrains.compose.gradle.standardConf
+import kotlin.concurrent.thread
 
 plugins {
     kotlin("multiplatform")
@@ -54,12 +55,6 @@ fun cloneTemplate(templateName: String, contentMain: String, contentLib: String)
     return tempDir
 }
 
-private fun printLogTail(caseName: String, logFile: File, lineCount: Int = 200) {
-    val lines = if (logFile.exists()) logFile.readLines() else emptyList()
-    println("[compose-compiler-integration] Last ${minOf(lineCount, lines.size)} lines of $caseName output:")
-    lines.takeLast(lineCount).forEach(::println)
-}
-
 private fun build(
     caseName: String,
     directory: File,
@@ -100,28 +95,31 @@ private fun build(
     }
     println("[compose-compiler-integration] Executing: ${command.joinToString(" ")}")
 
-    val logFile = File(directory, "build.log")
-    println("[compose-compiler-integration] Output: ${logFile.absolutePath}")
-
     val proc = try {
         ProcessBuilder(command)
             .directory(directory)
             .redirectErrorStream(true)
-            .redirectOutput(logFile)
             .start()
     } catch (e: Exception) {
         throw GradleException("Failed to start Gradle process. Command: ${command.joinToString(" ")}", e)
     }
 
+    // Print the process output to the build log as it arrives
+    val outputPrinter = thread(isDaemon = true, name = "compose-compiler-integration-$caseName") {
+        proc.inputStream.bufferedReader().forEachLine { println(it) }
+    }
+
     val finished = proc.waitFor(10, TimeUnit.MINUTES)
     if (!finished) {
         proc.destroyForcibly()
-        printLogTail(caseName, logFile)
+    }
+    outputPrinter.join(TimeUnit.SECONDS.toMillis(30))
+
+    if (!finished) {
         throw GradleException("Gradle process timed out for $caseName. Command: ${command.joinToString(" ")}")
     }
 
     if (proc.exitValue() != 0 && !failureExpected) {
-        printLogTail(caseName, logFile)
         throw GradleException("Error compiling $caseName (exit code ${proc.exitValue()})")
     }
 
