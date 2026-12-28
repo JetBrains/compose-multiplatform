@@ -68,6 +68,7 @@
                 <configuration>
                     <args>
                         <arg>-Xplugin=${settings.localRepository}/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/${kotlin.version}/kotlin-compose-compiler-plugin-embeddable-${kotlin.version}.jar</arg>
+                        <arg>-Xallow-pre-17-runtime-jdk</arg>
                     </args>
                 </configuration>
             </plugin>
