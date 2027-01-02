@@ -2,7 +2,6 @@ package org.jetbrains.compose.resources
 
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
-import org.jetbrains.compose.ComposePlugin
 import org.jetbrains.compose.desktop.application.internal.ComposeProperties
 import org.jetbrains.compose.internal.IDEA_IMPORT_TASK_NAME
 import org.jetbrains.compose.internal.IdeaImportTask
@@ -35,8 +34,8 @@ internal fun Project.configureComposeResourcesGeneration(
                     getByName(commonSourceSet.implementationConfigurationName).allDependencies +
                             getByName(commonSourceSet.apiConfigurationName).allDependencies
                 }.any { dep ->
-                    val depStringNotation = dep.let { "${it.group}:${it.name}:${it.version}" }
-                    depStringNotation == ComposePlugin.CommonComponentsDependencies.resources
+                    // the version isn't compared: a constraint or a BOM can set it
+                    dep.group == "org.jetbrains.compose.components" && dep.name == "components-resources"
                 }
             }
 

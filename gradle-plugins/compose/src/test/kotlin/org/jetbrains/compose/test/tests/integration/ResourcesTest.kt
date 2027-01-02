@@ -731,6 +731,28 @@ class ResourcesTest : GradlePluginTestBase() {
         }
     }
 
+    //https://youtrack.jetbrains.com/issue/CMP-9434
+    @Test
+    fun testResourcesDependencyWithVersionFromConstraint(): Unit = with(testProject("misc/jvmOnlyResources")) {
+        val resources = "org.jetbrains.compose.components:components-resources"
+        val composeVersion = defaultTestEnvironment.composeVersion
+        modifyText("build.gradle.kts") { str ->
+            str.replace(
+                "implementation(\"$resources:$composeVersion\")",
+                "implementation(\"$resources\")\n    constraints { implementation(\"$resources:$composeVersion\") }"
+            )
+        }
+        assertTrue(file("build.gradle.kts").readText().contains("implementation(\"$resources\")"))
+
+        gradle("jar").checks {
+            check.taskSuccessful(":generateComposeResClass")
+            assertDirectoriesContentEquals(
+                file("build/generated/compose/resourceGenerator/kotlin"),
+                file("expected")
+            )
+        }
+    }
+
     //https://github.com/gmazzo/gradle-buildconfig-plugin/issues/131
     @Test
     fun testBundledKotlinPoet(): Unit = with(testProject("misc/bundledKotlinPoet")) {
